@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Czas Niebezpieczny (Mobile v3.15)
+// @name         Czas Niebezpieczny (Mobile v3.15.1)
 // @namespace    http://tampermonkey.net/
-// @version      3.15
+// @version      3.15.1
 // @description  Czytelna nakładka. Wstawianie opóźnień (kolejkowanie), ulepszony layout i wizualne wyróżnianie zmienionych pól IVU.
 // @author       Piotr M 🚂, Thundo, Gemini
 // @icon         data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚂</text></svg>
@@ -17,7 +17,7 @@
 
     if (window.top !== window.self) return;
 
-    const CURRENT_VERSION = 3.15;
+    const CURRENT_VERSION = 3.15.1;
     const SCRIPT_URL = 'https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/czas-niebezpieczny_iOS-safari.js';
 
     // === POMOCNICY CZASU ===
@@ -67,7 +67,8 @@
         "11239": { name: "DK Objęcie pociągu", limit: 20 },
         "11240": { name: "DK Przekazanie pociągu", limit: 10 },
         "11245": { name: "DK Próba hamulca", limit: null },
-        "11243": { name: "DK Prace Manewrowe KP", limit: null }
+        "11243": { name: "DK Prace Manewrowe KP", limit: null },
+         "11297": { name: "DK Kierownik manewrów", limit: null }
     };
     const REASONS_JSON_URL = 'https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/przyczyny.json';
 
