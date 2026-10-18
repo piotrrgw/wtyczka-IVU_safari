@@ -48,5 +48,5 @@ Poniżej znajdziesz przewodnik krok po kroku, jak zainstalować skrypty (Czas Ni
 6. Gotowe! Po wejściu na stronę systemu, zobaczysz nowe funkcje.
 
 ---
-Współautorzy: Piotr M 🚂 & Gemini
-Wersja aplikacji: v3.1
+Współautorzy: Piotr M 🚂, Thundo & Gemini
+Wersja aplikacji: v3.15.2

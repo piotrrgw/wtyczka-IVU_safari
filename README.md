@@ -4,10 +4,10 @@ Profesjonalne narzędzie wspomagające pracowników w automatycznym wyliczaniu t
 
 ## 🚀 Kluczowe Funkcje
 * **Automatyczne Obliczenia:** System rozpoznaje czynności i stosuje limity:
-    * **DK Objęcie pociągu:** limit do 20 minut.
-    * **DK Przekazanie pociągu:** limit do 10 minut.
-    * **DK Próba hamulca:** pełny czas rzeczywisty.
-    * **DK Prace Manewrowe KP:** pełny czas rzeczywisty.
+    * **DK Objęcie pociągu** / **Objęcie pociągu / Przyjęcie pojazdu:** limit do 20 minut.
+    * **DK Przekazanie pociągu** / **Przekazanie pociągu / Zdanie pojazdu:** limit do 10 minut.
+    * **DK Próba hamulca:** pełny czas rzeczywisty (bez limitu).
+    * **DK Kierownik manewrów** / **DK Prace Manewrowe KP:** pełny czas rzeczywisty (bez limitu).
 * **Integracja:** Automatyczne wstawianie wyniku (np. `N: 25m`) do komentarza w karcie pracy.
 * **Ciemny motyw:** Osobny, niezależny skrypt wprowadzający nowoczesny, ciemny wygląd systemów IVU, chroniący wzrok podczas pracy w nocy.
 * **Obsługiwane platformy:** Narzędzie działa na adresach `irena1.intercity.pl` oraz `portal.intercity.pl`.
@@ -23,8 +23,8 @@ Proces instalacji jest szybki i nie wymaga wiedzy technicznej. Przygotowaliśmy 
 ---
 
 ## 🛠️ Informacje techniczne
-* **Wersja skryptu Czas Niebezpieczny:** v3.1
-* **Wersja skryptu Ciemny Motyw:** v1.4
+* **Wersja skryptu Czas Niebezpieczny:** v3.15.2
+* **Wersja skryptu Ciemny Motyw:** v1.5
 * **Prywatność:** Projekt działa całkowicie lokalnie w Twojej przeglądarce. Nie wykorzystuje Google Tag Manager (GTM) ani żadnych innych systemów śledzących czy analitycznych.
 
 ---
@@ -35,5 +35,5 @@ Proces instalacji jest szybki i nie wymaga wiedzy technicznej. Przygotowaliśmy 
 * **Gemini** (Model AI)
 
 ---
-Współautorzy: Piotr M 🚂 & Gemini
-Wersja aplikacji: v3.1
+Współautorzy: Piotr M 🚂, Thundo & Gemini
+Wersja aplikacji: v3.15.2
