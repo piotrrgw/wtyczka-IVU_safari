@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Czas Niebezpieczny (Mobile v3.15.2)
+// @name         Czas Niebezpieczny (Mobile v3.16.1)
 // @namespace    http://tampermonkey.net/
-// @version      3.15.2
+// @version      3.16.1
 // @description  Czytelna nakładka. Wstawianie opóźnień (kolejkowanie), ulepszony layout i wizualne wyróżnianie zmienionych pól IVU.
 // @author       Piotr M 🚂, Thundo, Gemini
 // @icon         data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚂</text></svg>
@@ -17,7 +17,7 @@
 
     if (window.top !== window.self) return;
 
-    const CURRENT_VERSION = '3.15.2';
+    const CURRENT_VERSION = '3.16.1';
     const SCRIPT_URL = 'https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/czas-niebezpieczny_iOS-safari.js';
 
     // === POMOCNICY CZASU ===
@@ -45,18 +45,21 @@
     });
     blockLogoutDownload.observe(document.documentElement, { childList: true, subtree: true });
 
-    // --- PRZYCISK W GÓRNYM PASKU ---
-    const buttonHTML = `
-        <a id="userscripts-cn-button" class="ivupad-action-button ivupad-action-button--round" role="button" aria-label="Otwórz Czas Niebezpieczny" style="cursor: pointer;">
-            <span><i class="material-icons" aria-hidden="true">timelapse</i></span>
-        </a>`;
+    // --- PRZYCISK PŁYWAJĄCY W PRAWYM DOLNYM ROGU (FAB) ---
+    const floatingBtnHTML = `
+        <div id="userscripts-cn-float-btn" role="button" aria-label="Otwórz Czas Niebezpieczny" title="Czas Niebezpieczny">
+            <span class="cn-float-icon">🚂</span>
+            <span class="cn-float-text">Czas Niebezpieczny</span>
+        </div>`;
 
     setInterval(function() {
-        const targetElement = document.querySelector('#ivupad-button-main-user');
-        if (targetElement && !document.getElementById('userscripts-cn-button')) {
-            targetElement.insertAdjacentHTML('afterend', buttonHTML);
-            const btn = document.getElementById('userscripts-cn-button');
-            if (btn) btn.addEventListener('click', toggleBoxOpen);
+        if (!document.getElementById('userscripts-cn-float-btn')) {
+            const container = document.body || document.documentElement;
+            if (container) {
+                container.insertAdjacentHTML('beforeend', floatingBtnHTML);
+                const btn = document.getElementById('userscripts-cn-float-btn');
+                if (btn) btn.addEventListener('click', toggleBoxOpen);
+            }
         }
     }, 500);
 
@@ -75,10 +78,56 @@
     };
     const REASONS_JSON_URL = 'https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/przyczyny.json';
 
-    // --- 2. STYLE (ZMODERNIZOWANY LAYOUT MOBILE) ---
+    // --- 2. STYLE (ZMODERNIZOWANY LAYOUT MOBILE Z PRZYCISKIEM FAB) ---
     const style = document.createElement('style');
     style.innerHTML = `
-        #cn-box { display: none; position: fixed; top: 5%; left: 5%; width: 90%; max-width: 400px; max-height: 90vh; overflow-y: auto; background: #ffffff; border-radius: 16px; border: none; box-shadow: 0 10px 40px rgba(0, 36, 94, 0.25); z-index: 10000; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; box-sizing: border-box; }
+        #userscripts-cn-float-btn {
+            position: fixed !important;
+            bottom: 24px !important;
+            right: 24px !important;
+            z-index: 999999 !important;
+            display: flex !important;
+            align-items: center !important;
+            gap: 8px !important;
+            background: linear-gradient(135deg, #004494 0%, #002b66 100%) !important;
+            color: #ffffff !important;
+            padding: 12px 18px !important;
+            border-radius: 50px !important;
+            border: 2px solid #f59e0b !important;
+            box-shadow: 0 4px 20px rgba(0, 36, 94, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3) !important;
+            cursor: pointer !important;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+            font-size: 14px !important;
+            font-weight: 800 !important;
+            letter-spacing: -0.2px !important;
+            user-select: none !important;
+            -webkit-user-select: none !important;
+            -webkit-tap-highlight-color: transparent !important;
+            transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+        }
+        #userscripts-cn-float-btn:active {
+            transform: scale(0.95) !important;
+            box-shadow: 0 2px 10px rgba(0, 36, 94, 0.3) !important;
+        }
+        .cn-float-icon {
+            font-size: 20px !important;
+            line-height: 1 !important;
+            display: inline-block !important;
+        }
+        .cn-float-text {
+            color: #ffffff !important;
+            white-space: nowrap !important;
+            display: inline-block !important;
+        }
+        @media (max-width: 480px) {
+            #userscripts-cn-float-btn {
+                bottom: 18px !important;
+                right: 18px !important;
+                padding: 10px 14px !important;
+                font-size: 13px !important;
+            }
+        }
+        #cn-box { display: none; position: fixed; top: 5%; left: 5%; width: 90%; max-width: 420px; max-height: 90vh; overflow-y: auto; background: #ffffff; border-radius: 16px; border: none; box-shadow: 0 10px 40px rgba(0, 36, 94, 0.3); z-index: 1000000; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; box-sizing: border-box; }
         #cn-box.open { display: block; }
         .cn-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid #f59e0b; padding-bottom: 12px; }
         .cn-t { font-weight: 800; font-size: 20px; color: #004494; letter-spacing: -0.5px; }
@@ -175,6 +224,13 @@
         <button id="cn-btn-insert-all" class="cn-b">WSTAW KOMENTARZ</button>
 
         <div id="cn-l">Gotowy do pracy...</div>
+
+        <button id="cn-btn-diag" class="cn-btn-outline" style="border-color: #64748b; color: #475569; margin-top: 15px; margin-bottom: 6px; font-size: 13px; padding: 10px;">
+            🔍 Diagnoza DOM (Rozwiązywanie problemów)
+        </button>
+        <div id="cn-diag-container" style="display: none; background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px; font-family: ui-monospace, Menlo, Monaco, monospace; font-size: 11px; max-height: 220px; overflow-y: auto; margin-bottom: 8px; word-break: break-all; white-space: pre-wrap;"></div>
+        <button id="cn-btn-copy-diag" class="cn-b" style="display: none; background: #334155; font-size: 12px; padding: 10px; margin-bottom: 12px;">📋 Kopiuj raport diagnozy do schowka</button>
+
         <div class="cn-ft">
             Współautorzy: Piotr M 🚂, Thundo, Gemini<br>
             Wersja aplikacji: v${CURRENT_VERSION}
@@ -225,82 +281,831 @@
         box.classList.toggle('open');
         if (!checkedForUpdate) { checkForUpdates(); checkedForUpdate = true; }
     }
-    box.querySelector('.cn-x').onclick = () => box.classList.remove('open');
+    const closeBtn = box.querySelector('.cn-x');
+    if (closeBtn) closeBtn.onclick = () => box.classList.remove('open');
+
+    // Pobranie wszystkich dostępnych dokumentów (w tym z ramek iframe)
+    const getAllDocuments = () => {
+        const docs = [document];
+        const visit = (doc) => {
+            try {
+                const iframes = doc.querySelectorAll('iframe');
+                iframes.forEach(iframe => {
+                    try {
+                        const iDoc = iframe.contentDocument;
+                        if (iDoc && iDoc.body && !docs.includes(iDoc)) {
+                            docs.push(iDoc);
+                            visit(iDoc);
+                        }
+                    } catch (e) {}
+                });
+            } catch (e) {}
+        };
+        visit(document);
+        return docs;
+    };
 
     const getActualTime = (container) => {
         if (!container) return null;
         const timeInput = container.querySelector('input[type="time"].actual-duty-time-field-input, input[type="time"]');
         if (timeInput && timeInput.value) return timeInput.value;
-        const textInput = container.querySelector('input.actual-duty-time-field-input:not([type="hidden"])');
+        const textInput = container.querySelector('input.actual-duty-time-field-input:not([type="hidden"]), input:not([type="hidden"])');
         if (textInput && textInput.value) { const match = textInput.value.match(/\d{1,2}:\d{2}/); if (match) return match[0]; }
+        const valEl = container.querySelector('[data-cy="ivu-labeled-text-value"]');
+        if (valEl) {
+            const vInput = valEl.querySelector('input:not([type="hidden"])');
+            if (vInput && vInput.value) { const match = vInput.value.match(/\d{1,2}:\d{2}/); if (match) return match[0]; }
+            const match = valEl.textContent.match(/\d{1,2}:\d{2}/);
+            if (match) return match[0];
+        }
         const changedLabel = container.querySelector('.changed-label');
         if (changedLabel && changedLabel.textContent) { const match = changedLabel.textContent.match(/\d{1,2}:\d{2}/); if (match) return match[0]; }
+        const anyMatch = container.textContent.match(/\d{1,2}:\d{2}/);
+        if (anyMatch) return anyMatch[0];
         return null;
     };
 
+    // Ekstrakcja prawidłowych godzin kolejowych z tekstu (godziny 00-29, minuty 00-59)
+    const extractTimesFromText = (text) => {
+        if (!text) return null;
+        const rangeMatch = text.match(/([01]?\d|2[0-9]):([0-5]\d)\s*[-–—/]\s*([01]?\d|2[0-9]):([0-5]\d)/);
+        if (rangeMatch) return { start: rangeMatch[1] + ":" + rangeMatch[2], end: rangeMatch[3] + ":" + rangeMatch[4] };
+        const matches = text.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/g);
+        if (matches && matches.length >= 2) {
+            return { start: matches[0], end: matches[1] };
+        }
+        return null;
+    };
+
+    // Oczyszczanie tekstu nazwy czynności z etykiet i ikon IVU
+    const cleanActivityTypeName = (rawText) => {
+        if (!rawText) return "";
+        return rawText
+            .replace(/\bTyp\s*\*?:?/gi, '')
+            .replace(/\bexpand_more\b/gi, '')
+            .replace(/\bexpand_less\b/gi, '')
+            .replace(/\barrow_drop_down\b/gi, '')
+            .replace(/\bselect-input\b/gi, '')
+            .replace(/\bmaterial-icons\b/gi, '')
+            .replace(/^[*\s:.-]+/, '')
+            .replace(/[\n\r\t]+/g, ' ')
+            .trim();
+    };
+
+    // Rozpoznanie reguły czynności z tekstu (nagłówek, etykieta lub treść kafelka)
+    const detectActivityRuleFromText = (text) => {
+        if (!text) return null;
+        const norm = text.toLowerCase();
+        for (const key of Object.keys(COMPONENT_RULES)) {
+            const ruleName = COMPONENT_RULES[key].name.toLowerCase();
+            if (norm.includes(ruleName) || (norm.includes(key) && key.length >= 4)) {
+                return { rule: COMPONENT_RULES[key], id: key, name: COMPONENT_RULES[key].name };
+            }
+        }
+        if (norm.includes('objęcie pociągu') || norm.includes('przyjęcie pojazdu') || norm.includes('objecie')) {
+            return { rule: { name: "DK Objęcie pociągu", limit: 20 }, id: "11239", name: "DK Objęcie pociągu" };
+        }
+        if (norm.includes('przekazanie pociągu') || norm.includes('zdanie pojazdu') || norm.includes('przekazanie')) {
+            return { rule: { name: "DK Przekazanie pociągu", limit: 10 }, id: "11240", name: "DK Przekazanie pociągu" };
+        }
+        if (norm.includes('próba hamulca') || norm.includes('proba hamulca')) {
+            return { rule: { name: "DK Próba hamulca", limit: null }, id: "11245", name: "DK Próba hamulca" };
+        }
+        if (norm.includes('kierownik manewrów') || norm.includes('prace manewrowe') || norm.includes('manewry')) {
+            return { rule: { name: "DK Kierownik manewrów", limit: null }, id: "11322", name: "DK Kierownik manewrów" };
+        }
+        if (norm.includes('przerwa')) {
+            return { rule: null, id: null, name: "Przerwa" };
+        }
+        return null;
+    };
+
+    // --- PARSER CZYNNOŚCI (OBSŁUGA STAREGO I NOWEGO UKŁADU IVU Z data-cy) ---
+    const parseFieldContainer = (container) => {
+        if (!container) return null;
+        const labelEl = container.querySelector('[data-cy="ivu-labeled-text-label"]');
+        const valueEl = container.querySelector('[data-cy="ivu-labeled-text-value"]') || container;
+
+        const label = labelEl ? labelEl.textContent.trim() : "";
+        const labelLower = label.toLowerCase();
+
+        let value = "";
+        let input = valueEl.querySelector('input, select');
+        if (input && input.getAttribute('type') === 'hidden') {
+            input = null;
+        }
+        if (input && input.value !== undefined && input.value !== "") {
+            value = input.value.trim();
+        } else {
+            const changed = valueEl.querySelector('.changed-label');
+            value = changed ? changed.textContent.trim() : valueEl.textContent.trim();
+        }
+
+        const id = input?.getAttribute('data-val') || input?.getAttribute('data-id') || container.getAttribute('data-id') || null;
+
+        return {
+            container,
+            label,
+            labelLower,
+            value,
+            input: input || null,
+            id
+        };
+    };
+
+    const isStartTimeField = (f) => {
+        if (!f || !f.value) return false;
+        const hasTime = /\b([01]?\d|2[0-9]):[0-5]\d\b/.test(f.value);
+        if (!hasTime) return false;
+        const l = f.labelLower;
+        if (l.includes('koniec') || l.includes('zakończ') || l.includes('stop') || l.includes('czas do') || l === 'do' || l === 'do:') {
+            return false;
+        }
+        return l.includes('początek') || l.includes('rozpoczęcie') || l.includes('start') ||
+               l.includes('czas od') || l === 'od' || l === 'od:' || l.includes('od godz') ||
+               l.includes('rozp.') || l.includes('godz') || l.includes('czas') || l.includes('plan') ||
+               l.includes('rzecz') || l.includes('wyk');
+    };
+
+    const isEndTimeField = (f) => {
+        if (!f || !f.value) return false;
+        const hasTime = /\b([01]?\d|2[0-9]):[0-5]\d\b/.test(f.value);
+        if (!hasTime) return false;
+        const l = f.labelLower;
+        if (l.includes('początek') || l.includes('rozpoczęcie') || l.includes('start') || l.includes('czas od') || l === 'od' || l === 'od:') {
+            return false;
+        }
+        return l.includes('koniec') || l.includes('zakończenie') || l.includes('stop') ||
+               l.includes('czas do') || l === 'do' || l === 'do:' || l.includes('do godz') ||
+               l.includes('zakończ.');
+    };
+
+    const isTimeRangeField = (f) => {
+        if (!f || !f.value) return false;
+        return /([01]?\d|2[0-9]):[0-5]\d\s*[-–—/]\s*([01]?\d|2[0-9]):[0-5]\d/.test(f.value);
+    };
+
+    const isActivityTypeField = (f) => {
+        if (!f || !f.value) return false;
+        const l = f.labelLower;
+        if (l.includes('typ załogi') && !f.value.toLowerCase().includes('manewrowe')) return false;
+        if (l.includes('czynność') || l.includes('zadanie') || l.includes('rodzaj') ||
+            l.includes('element') || l === 'typ' || l.includes('nazwa')) {
+            return true;
+        }
+        const v = f.value.toLowerCase();
+        return Object.keys(COMPONENT_RULES).some(k => v.includes(COMPONENT_RULES[k].name.toLowerCase())) ||
+               v.includes('objęcie pociągu') || v.includes('przyjęcie pojazdu') ||
+               v.includes('przekazanie pociągu') || v.includes('zdanie pojazdu') ||
+               v.includes('próba hamulca') || v.includes('kierownik manewrów') ||
+               v.includes('prace manewrowe') || v.includes('przerwa');
+    };
+
+    const parseAllActivities = () => {
+        const activities = [];
+        const docs = getAllDocuments();
+
+        // 1. Nowoczesna architektura IVU.pad (Angular/Tailwind): [data-cy="actual-duty-detail-component-container"]
+        docs.forEach(doc => {
+            const compContainers = Array.from(doc.querySelectorAll(
+                '[data-cy="actual-duty-detail-component-container"], [data-cy*="component-container"]'
+            )).filter(el => !el.closest('#cn-box, #userscripts-cn-float-btn'));
+
+            if (compContainers.length === 0) return;
+
+            compContainers.forEach((comp, idx) => {
+                const typeContainer = comp.querySelector('[data-cy="actual-duty-detail-component-type"], [data-cy*="component-type"]');
+                const startContainer = comp.querySelector('[data-cy="actual-duty-detail-component-start-time"], [data-cy*="component-start-time"], [data-cy*="start-time"]');
+                const endContainer = comp.querySelector('[data-cy="actual-duty-detail-component-end-time"], [data-cy*="component-end-time"], [data-cy*="end-time"]');
+
+                let name = "";
+                let id = null;
+
+                // Odczyt nazwy/typu czynności
+                let rawTypeName = "";
+                if (typeContainer) {
+                    const sel = typeContainer.querySelector('select, [data-cy="select-input"] select');
+                    if (sel) {
+                        const opt = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+                        const optText = opt ? (opt.text || opt.innerText || "").trim() : "";
+                        rawTypeName = optText || sel.value || "";
+                        id = sel.value || null;
+                    }
+                    if (!rawTypeName) {
+                        const inp = typeContainer.querySelector('input:not([type="hidden"]), [data-cy="select-input"] input');
+                        if (inp) {
+                            rawTypeName = (inp.value || inp.getAttribute('placeholder') || "").trim();
+                            id = inp.getAttribute('data-val') || inp.getAttribute('data-id') || null;
+                        }
+                    }
+                    if (!rawTypeName) {
+                        let clone = null;
+                        try { clone = typeContainer.cloneNode(true); } catch(e){}
+                        if (clone) {
+                            clone.querySelectorAll('label, [data-cy*="label"], [class*="label"], i, .material-icons, [class*="icon"]').forEach(el => el.remove());
+                            rawTypeName = clone.textContent.trim();
+                        } else {
+                            rawTypeName = typeContainer.textContent.trim();
+                        }
+                    }
+                }
+
+                name = cleanActivityTypeName(rawTypeName);
+
+                // Dopasowanie reguły kolejowej
+                if (id && COMPONENT_RULES[id]) {
+                    name = COMPONENT_RULES[id].name;
+                } else {
+                    const detected = detectActivityRuleFromText(name) || detectActivityRuleFromText(comp.textContent);
+                    if (detected) {
+                        if (!detected.rule && detected.name === "Przerwa") {
+                            if (!name) name = detected.name;
+                        } else if (detected.name) {
+                            name = detected.name;
+                        }
+                        id = detected.id;
+                    }
+                }
+
+                if (!name || name === "Typ *" || name === "Typ") {
+                    name = `Czynność ${activities.length + 1}`;
+                }
+
+                // Odczyt czasu rozpoczęcia (start)
+                let startStr = null;
+                let startEl = null;
+                if (startContainer) {
+                    const inp = startContainer.querySelector('input:not([type="hidden"]), [data-cy="time-input"] input, input[type="time"]');
+                    if (inp) {
+                        startEl = inp;
+                        const v = String(inp.value || '').trim();
+                        if (v) {
+                            const m = v.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                            if (m) startStr = m[0];
+                        }
+                    }
+                    if (!startStr) {
+                        const m = startContainer.textContent.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                        if (m) startStr = m[0];
+                    }
+                }
+
+                // Odczyt czasu zakończenia (end)
+                let endStr = null;
+                let endEl = null;
+                if (endContainer) {
+                    const inp = endContainer.querySelector('input:not([type="hidden"]), [data-cy="time-input"] input, input[type="time"]');
+                    if (inp) {
+                        endEl = inp;
+                        const v = String(inp.value || '').trim();
+                        if (v) {
+                            const m = v.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                            if (m) endStr = m[0];
+                        }
+                    }
+                    if (!endStr) {
+                        const m = endContainer.textContent.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                        if (m) endStr = m[0];
+                    }
+                }
+
+                // Fallback na godziny wewnątrz kontenera czynności (np. zakres 06:00 - 06:20)
+                if (!startStr || !endStr) {
+                    const times = extractTimesFromText(comp.textContent);
+                    if (times) {
+                        if (!startStr) startStr = times.start;
+                        if (!endStr) endStr = times.end;
+                    }
+                }
+
+                if (startStr && endStr) {
+                    if (/^\d:\d{2}$/.test(startStr)) startStr = "0" + startStr;
+                    if (/^\d:\d{2}$/.test(endStr)) endStr = "0" + endStr;
+
+                    activities.push({
+                        index: activities.length,
+                        name: name || `Czynność ${activities.length + 1}`,
+                        id: id || null,
+                        startStr,
+                        endStr,
+                        startEl,
+                        endEl,
+                        element: comp
+                    });
+                }
+            });
+        });
+
+        if (activities.length > 0) return activities;
+
+        // 2. Tradycyjna struktura: .component-info.list-item lub .component-info
+        docs.forEach(doc => {
+            const oldItems = Array.from(doc.querySelectorAll(".component-info.list-item, .component-info"))
+                .filter(el => !el.closest('#cn-box, #userscripts-cn-float-btn'));
+            if (oldItems && oldItems.length > 0) {
+                oldItems.forEach((item, idx) => {
+                    const inputType = item.querySelector('.actual-duty-component-type input');
+                    const labelType = item.querySelector('.actual-duty-component-type .changed-label');
+                    let id = inputType?.getAttribute('data-val');
+                    let name = labelType ? labelType.textContent.trim() : (inputType ? inputType.value : "");
+
+                    const startContainer = item.querySelector('.actual-duty-time-field-start');
+                    const endContainer = item.querySelector('.actual-duty-time-field-end');
+
+                    let startStr = getActualTime(startContainer);
+                    let endStr = getActualTime(endContainer);
+
+                    let startEl = startContainer?.querySelector('input[type="time"], input:not([type="hidden"])') || null;
+                    let endEl = endContainer?.querySelector('input[type="time"], input:not([type="hidden"])') || null;
+
+                    // Fallback na treść kafelka
+                    if (!name) {
+                        const detected = detectActivityRuleFromText(item.textContent);
+                        if (detected) { name = detected.name; id = detected.id; }
+                    }
+                    if (!startStr || !endStr) {
+                        const times = extractTimesFromText(item.textContent);
+                        if (times) {
+                            if (!startStr) startStr = times.start;
+                            if (!endStr) endStr = times.end;
+                        }
+                    }
+
+                    if (startStr && endStr) {
+                        if (/^\d:\d{2}$/.test(startStr)) startStr = "0" + startStr;
+                        if (/^\d:\d{2}$/.test(endStr)) endStr = "0" + endStr;
+
+                        activities.push({
+                            index: activities.length,
+                            name: name || `Czynność ${idx + 1}`,
+                            id: id || null,
+                            startStr,
+                            endStr,
+                            startEl,
+                            endEl,
+                            element: item
+                        });
+                    }
+                });
+            }
+        });
+
+        if (activities.length > 0) return activities;
+
+        // 3. Układ kart siatki Tailwind z [data-cy="ivu-labeled-text-container"]
+        docs.forEach(doc => {
+            const allContainers = Array.from(doc.querySelectorAll('[data-cy="ivu-labeled-text-container"]'))
+                .filter(el => !el.closest('#cn-box, #userscripts-cn-float-btn'));
+            if (allContainers.length === 0) return;
+
+            const allFields = allContainers.map(parseFieldContainer).filter(Boolean);
+            const cards = [];
+
+            // Zgromadzenie unikalnych kart nadrzędnych
+            allFields.forEach(f => {
+                let card = f.container.closest('[data-cy*="component"], [data-cy*="duty-item"], [data-cy*="activity"], [data-cy*="card"], [data-cy*="item"], [role="listitem"], tr, li') ||
+                           f.container.parentElement;
+                while (card && card.parentElement && card.parentElement !== doc.body && card.parentElement.tagName !== 'HTML') {
+                    if (card.querySelectorAll('[data-cy="ivu-labeled-text-container"]').length >= 2) {
+                        break;
+                    }
+                    card = card.parentElement;
+                }
+                if (card && card !== doc.body && !cards.includes(card) && !card.closest('#cn-box, #userscripts-cn-float-btn')) {
+                    cards.push(card);
+                }
+            });
+
+            cards.forEach(card => {
+                const cardContainers = Array.from(card.querySelectorAll('[data-cy="ivu-labeled-text-container"]')).map(parseFieldContainer).filter(Boolean);
+                let name = "";
+                let id = null;
+                let startStr = null;
+                let endStr = null;
+                let startEl = null;
+                let endEl = null;
+
+                cardContainers.forEach(f => {
+                    if (isActivityTypeField(f)) {
+                        if (!name || Object.keys(COMPONENT_RULES).some(k => f.value.toLowerCase().includes(COMPONENT_RULES[k].name.toLowerCase()))) {
+                            name = f.value;
+                            if (f.id) id = f.id;
+                        }
+                    }
+                    if (isStartTimeField(f)) {
+                        const m = f.value.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                        if (m) {
+                            if (!startStr) startStr = m[0];
+                            if (f.input) startEl = f.input;
+                        }
+                    }
+                    if (isEndTimeField(f)) {
+                        const m = f.value.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                        if (m) {
+                            if (!endStr) endStr = m[0];
+                            if (f.input) endEl = f.input;
+                        }
+                    }
+                    if (isTimeRangeField(f)) {
+                        const m = f.value.match(/([01]?\d|2[0-9]):[0-5]\d\s*[-–—/]\s*([01]?\d|2[0-9]:[0-5]\d)/);
+                        if (m) {
+                            if (!startStr) startStr = m[1];
+                            if (!endStr) endStr = m[2];
+                        }
+                    }
+                });
+
+                // Fallback na nazwę czynności z nagłówka lub pełnego tekstu kafelka
+                if (!name) {
+                    const detected = detectActivityRuleFromText(card.textContent);
+                    if (detected) {
+                        name = detected.name;
+                        id = detected.id;
+                    } else {
+                        const headerEl = card.querySelector('h1, h2, h3, h4, h5, h6, strong, b, [class*="title"], [class*="name"], [data-cy*="title"], [data-cy*="name"]');
+                        if (headerEl && headerEl.textContent.trim()) {
+                            name = headerEl.textContent.trim();
+                        }
+                    }
+                }
+
+                // Fallback na godziny z tekstu kafelka
+                if (!startStr || !endStr) {
+                    const times = extractTimesFromText(card.textContent);
+                    if (times) {
+                        if (!startStr) startStr = times.start;
+                        if (!endStr) endStr = times.end;
+                    }
+                }
+
+                if (startStr && endStr) {
+                    if (/^\d:\d{2}$/.test(startStr)) startStr = "0" + startStr;
+                    if (/^\d:\d{2}$/.test(endStr)) endStr = "0" + endStr;
+
+                    activities.push({
+                        index: activities.length,
+                        name: name || `Czynność ${activities.length + 1}`,
+                        id: id || null,
+                        startStr,
+                        endStr,
+                        startEl,
+                        endEl,
+                        element: card
+                    });
+                }
+            });
+        });
+
+        if (activities.length > 0) return activities;
+
+        // 4. Uniwersalny skaner słów kluczowych i godzin (dla dowolnej innej struktury HTML w IVU)
+        docs.forEach(doc => {
+            const allElements = doc.querySelectorAll('div, tr, li, article, section');
+            const matchedCards = [];
+
+            allElements.forEach(el => {
+                if (el.closest('#cn-box, #userscripts-cn-float-btn')) return;
+                if (el.children.length > 15) return;
+
+                const text = el.textContent;
+                const detected = detectActivityRuleFromText(text);
+                if (detected) {
+                    const times = extractTimesFromText(text);
+                    if (times) {
+                        const hasDeeperMatch = Array.from(el.querySelectorAll('*')).some(child => {
+                            if (child.closest('#cn-box, #userscripts-cn-float-btn')) return false;
+                            return detectActivityRuleFromText(child.textContent) && extractTimesFromText(child.textContent);
+                        });
+                        if (!hasDeeperMatch && !matchedCards.includes(el)) {
+                            matchedCards.push(el);
+                            let startStr = times.start;
+                            let endStr = times.end;
+                            if (/^\d:\d{2}$/.test(startStr)) startStr = "0" + startStr;
+                            if (/^\d:\d{2}$/.test(endStr)) endStr = "0" + endStr;
+
+                            activities.push({
+                                index: activities.length,
+                                name: detected.name,
+                                id: detected.id,
+                                startStr,
+                                endStr,
+                                startEl: el.querySelector('input[type="time"], input:not([type="hidden"])') || null,
+                                endEl: null,
+                                element: el
+                            });
+                        }
+                    }
+                }
+            });
+        });
+
+        return activities;
+    };
+
+    const isComponentElement = (el) => {
+        if (!el) return false;
+        return !!el.closest(
+            '[data-cy="actual-duty-detail-component-comment"], ' +
+            '[data-cy*="component-comment"], ' +
+            '[data-cy*="component-container"], ' +
+            '[data-cy*="actual-duty-detail-component"], ' +
+            '.component-info, ' +
+            '#cn-box, ' +
+            '#userscripts-cn-float-btn'
+        );
+    };
+
+    const findDutyCommentArea = () => {
+        const docs = getAllDocuments();
+        for (const doc of docs) {
+            // 1. Priorytet: Główny kontener komentarza całej służby IVU.pad: [data-cy="actual-duty-detail-comment"]
+            const dutyContainer = doc.querySelector('[data-cy="actual-duty-detail-comment"]');
+            if (dutyContainer) {
+                if (dutyContainer.tagName === 'TEXTAREA' || (dutyContainer.tagName === 'INPUT' && dutyContainer.type !== 'hidden')) {
+                    return dutyContainer;
+                }
+                const innerArea = dutyContainer.querySelector('textarea, [data-cy="text-area-input"] textarea, input:not([type="hidden"]), [contenteditable="true"]');
+                if (innerArea) return innerArea;
+            }
+
+            // 2. Jeśli kontener nie został odnaleziony lub jest zwinięty, spróbuj rozwinąć stopkę karty służby
+            const expandFooterBtn = doc.querySelector(
+                '[data-cy="allocation-item-card-footer-expand-button"], [data-cy*="footer-expand-button"], [data-cy*="footer-expand"]'
+            );
+            if (expandFooterBtn && expandFooterBtn.getAttribute('aria-expanded') !== 'true') {
+                try {
+                    expandFooterBtn.click();
+                    const afterExpand = doc.querySelector('[data-cy="actual-duty-detail-comment"] textarea, [data-cy="actual-duty-detail-comment"] input:not([type="hidden"])');
+                    if (afterExpand) return afterExpand;
+                } catch(e) {}
+            }
+
+            // 3. Wyszukiwanie kontenerów komentarza służby z wykluczeniem pól pojedynczych czynności
+            const candidateContainers = Array.from(doc.querySelectorAll(
+                '[data-cy="actual-duty-detail-comment"], [data-cy*="duty-detail-comment"], [data-cy*="allocation-comment"], [data-cy="actual-duty-comment"]'
+            )).filter(el => !isComponentElement(el));
+
+            for (const cont of candidateContainers) {
+                if (cont.tagName === 'TEXTAREA' || (cont.tagName === 'INPUT' && cont.getAttribute('type') !== 'hidden')) {
+                    return cont;
+                }
+                const inner = cont.querySelector('textarea, input:not([type="hidden"]), [contenteditable="true"]');
+                if (inner) return inner;
+            }
+
+            // 4. Szukanie w kontenerach typu Labeled Text (z etykietą Komentarz / Uwagi), wykluczając czynności
+            const labeledContainers = doc.querySelectorAll('[data-cy="ivu-labeled-text-container"]');
+            for (const container of labeledContainers) {
+                if (isComponentElement(container)) continue;
+                const label = container.querySelector('[data-cy="ivu-labeled-text-label"]');
+                if (label) {
+                    const txt = label.textContent.trim().toLowerCase();
+                    if (txt.includes('komentarz') || txt.includes('uwagi') || txt.includes('opis')) {
+                        const area = container.querySelector('textarea, input:not([type="hidden"]), [data-cy="ivu-labeled-text-value"] textarea, [data-cy="ivu-labeled-text-value"] input');
+                        if (area) return area;
+                    }
+                }
+            }
+
+            // 5. Bezpośrednie selektory CSS (np. klasyczne IVU) z gwarancją, że pole nie należy do pojedynczej czynności
+            const directSelectors = [
+                'textarea[data-cy="actual-duty-detail-comment"]',
+                '[data-cy="actual-duty-detail-comment"] textarea',
+                'textarea#comment',
+                'textarea[name*="comment"]',
+                'textarea[id*="comment"]',
+                '#comment',
+                '[name="comment"]'
+            ];
+            for (const sel of directSelectors) {
+                try {
+                    const el = doc.querySelector(sel);
+                    if (el && !isComponentElement(el)) return el;
+                } catch(e) {}
+            }
+
+            // 6. Ostatnia deska ratunku: dowolny <textarea> w dokumencie NIE należący do czynności (bierzemy ostatni - na dole służby)
+            const allTextareas = Array.from(doc.querySelectorAll('textarea, [contenteditable="true"]'))
+                .filter(t => !isComponentElement(t));
+            if (allTextareas.length > 0) {
+                return allTextareas[allTextareas.length - 1];
+            }
+        }
+        return null;
+    };
+
+    const runDiagnostics = () => {
+        const diagContainer = document.getElementById('cn-diag-container');
+        const copyBtn = document.getElementById('cn-btn-copy-diag');
+        if (!diagContainer) return "";
+
+        const docs = getAllDocuments();
+        const report = {
+            wersjaSkryptu: CURRENT_VERSION,
+            dataRaportu: new Date().toISOString(),
+            url: window.location.href,
+            tytulStrony: document.title,
+            liczbaDokumentow: docs.length,
+            ramkiIframe: Array.from(document.querySelectorAll('iframe')).map((f, i) => {
+                let dostepna = false;
+                try { dostepna = !!(f.contentDocument && f.contentDocument.body); } catch(e){}
+                return { nr: i + 1, id: f.id || null, src: f.src || null, dostepna };
+            }),
+            liczbaElementowActualDutyComponentContainer: 0,
+            liczbaElementowComponentInfo: 0,
+            liczbaElementowDataCyContainer: 0,
+            wykryteAtrybutyDataCy: [],
+            probkaWykrytychPolDataCy: [],
+            probkaKomponentowActualDuty: [],
+            diagnozaPolaKomentarza: [],
+            wykryteSlowaKluczowe: [],
+            probkaGodzin: [],
+            wynikParseraCzynnosci: []
+        };
+
+        const dataCySet = new Set();
+        const timeSet = new Set();
+        const keywordSet = new Set();
+
+        docs.forEach(doc => {
+            report.liczbaElementowComponentInfo += doc.querySelectorAll('.component-info').length;
+
+            doc.querySelectorAll('[data-cy]').forEach(el => {
+                if (el.closest('#cn-box, #userscripts-cn-float-btn')) return;
+                const a = el.getAttribute('data-cy');
+                if (a) dataCySet.add(a);
+            });
+
+            // Komponenty nowej architektury IVU.pad
+            const compContainers = Array.from(doc.querySelectorAll(
+                '[data-cy="actual-duty-detail-component-container"], [data-cy*="component-container"]'
+            )).filter(el => !el.closest('#cn-box, #userscripts-cn-float-btn'));
+
+            report.liczbaElementowActualDutyComponentContainer += compContainers.length;
+            compContainers.forEach((comp, idx) => {
+                if (idx < 25) {
+                    const typeEl = comp.querySelector('[data-cy*="component-type"]');
+                    const startEl = comp.querySelector('[data-cy*="component-start-time"], [data-cy*="start-time"]');
+                    const endEl = comp.querySelector('[data-cy*="component-end-time"], [data-cy*="end-time"]');
+
+                    let typ = typeEl ? (typeEl.querySelector('select, input')?.value || cleanActivityTypeName(typeEl.textContent)) : null;
+                    let start = startEl ? (startEl.querySelector('input')?.value || startEl.textContent.trim()) : null;
+                    let end = endEl ? (endEl.querySelector('input')?.value || endEl.textContent.trim()) : null;
+
+                    report.probkaKomponentowActualDuty.push({
+                        nr: idx + 1,
+                        typ,
+                        start,
+                        end,
+                        czyJestStartInput: !!startEl?.querySelector('input'),
+                        czyJestEndInput: !!endEl?.querySelector('input')
+                    });
+                }
+            });
+
+            // Kontenery z etykietami
+            const containers = Array.from(doc.querySelectorAll('[data-cy="ivu-labeled-text-container"]'))
+                .filter(el => !el.closest('#cn-box, #userscripts-cn-float-btn'));
+            report.liczbaElementowDataCyContainer += containers.length;
+            containers.forEach((c, i) => {
+                if (i < 25) {
+                    const l = c.querySelector('[data-cy="ivu-labeled-text-label"]')?.textContent?.trim() || "(brak label)";
+                    const v = c.querySelector('[data-cy="ivu-labeled-text-value"]')?.textContent?.trim() || "(brak value)";
+                    report.probkaWykrytychPolDataCy.push({ etykieta: l, wartosc: v });
+                }
+            });
+
+            // Wyciąganie słów kluczowych i godzin z czystego tekstu (bez #cn-box)
+            if (doc.body) {
+                const clone = doc.body.cloneNode(true);
+                const ignoreEls = clone.querySelectorAll('#cn-box, #userscripts-cn-float-btn, script, style');
+                ignoreEls.forEach(e => e.remove());
+                const cleanTxt = clone.textContent.toLowerCase();
+
+                ['objęcie', 'przekazanie', 'próba hamulca', 'kierownik manewrów', 'prace manewrowe', 'przerwa', 'załoga', 'kp', 'kd', 'pociąg'].forEach(kw => {
+                    if (cleanTxt.includes(kw)) keywordSet.add(kw);
+                });
+
+                const times = cleanTxt.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/g) || [];
+                times.slice(0, 20).forEach(t => timeSet.add(t));
+            }
+
+            // Diagnostyka pól komentarza
+            const commentCandidates = Array.from(doc.querySelectorAll(
+                '[data-cy*="comment"], [data-cy="text-area-input"], textarea'
+            )).filter(el => !el.closest('#cn-box, #userscripts-cn-float-btn'));
+
+            commentCandidates.slice(0, 10).forEach((el, idx) => {
+                report.diagnozaPolaKomentarza.push({
+                    nr: idx + 1,
+                    tagName: el.tagName,
+                    dataCy: el.getAttribute('data-cy'),
+                    id: el.id || null,
+                    name: el.getAttribute('name') || null,
+                    placeholder: el.getAttribute('placeholder') || null,
+                    dzieciTextareaLubInput: el.querySelectorAll('textarea, input').length
+                });
+            });
+        });
+
+        report.wykryteAtrybutyDataCy = Array.from(dataCySet);
+        report.wykryteSlowaKluczowe = Array.from(keywordSet);
+        report.probkaGodzin = Array.from(timeSet);
+        report.wynikParseraCzynnosci = parseAllActivities().map(a => ({
+            nazwa: a.name,
+            id: a.id,
+            start: a.startStr,
+            end: a.endStr,
+            czyMaInputyDoEdycji: !!(a.startEl && a.endEl)
+        }));
+
+        const foundDutyComment = findDutyCommentArea();
+        report.znalezioneDocelowePoleKomentarza = foundDutyComment ? {
+            tagName: foundDutyComment.tagName,
+            dataCy: foundDutyComment.getAttribute('data-cy'),
+            rodzicDataCy: foundDutyComment.parentElement ? foundDutyComment.parentElement.getAttribute('data-cy') : null,
+            dziadekDataCy: foundDutyComment.parentElement?.parentElement ? foundDutyComment.parentElement.parentElement.getAttribute('data-cy') : null,
+            czyWewnatrzCzynnosci: isComponentElement(foundDutyComment),
+            aktualnaWartosc: (foundDutyComment.value || foundDutyComment.textContent || "").slice(0, 80)
+        } : "Brak (nie wykryto pola komentarza służby)";
+
+        const jsonFormatted = JSON.stringify(report, null, 2);
+        diagContainer.textContent = jsonFormatted;
+        diagContainer.style.display = 'block';
+        if (copyBtn) copyBtn.style.display = 'block';
+        return jsonFormatted;
+    };
+
     const calculate = () => {
-        const items = document.querySelectorAll(".component-info.list-item");
+        const activities = parseAllActivities();
         const listContainer = document.getElementById('cn-l');
         listContainer.innerHTML = "";
 
         totalMinutes = 0; totalBreakMinutes = 0; totalWorkMinutes = 0;
         let firstStartTime = null, currentShiftEnd = null;
 
-        items.forEach(item => {
-            const inputType = item.querySelector('.actual-duty-component-type input');
-            const labelType = item.querySelector('.actual-duty-component-type .changed-label');
-            const id = inputType?.getAttribute('data-val');
-            const currentName = labelType ? labelType.textContent.trim() : (inputType ? inputType.value : "");
+        if (activities.length === 0) {
+            listContainer.innerHTML = `
+                <div class="cn-item" style="border-left-color: #ef4444; background: #fef2f2;">
+                    <b style="color: #991b1b;">⚠️ Nie wykryto czynności na stronie</b><br>
+                    <small style="color: #7f1d1d;">Upewnij się, że wykaz lub karta pracy jest otwarta. Kliknij poniżej <b>„🔍 Diagnoza DOM”</b>, aby zobaczyć i skopiować raport struktury strony.</small>
+                </div>`;
+            document.getElementById('cn-res-n').innerText = `Czas Niebezp.: 0 min`;
+            document.getElementById('cn-res-work').innerText = `Czas pracy: 0:00`;
+            document.getElementById('cn-res-break').innerText = `Przerwa: 0 min`;
+            runDiagnostics();
+            return;
+        }
 
-            const startContainer = item.querySelector('.actual-duty-time-field-start');
-            const endContainer = item.querySelector('.actual-duty-time-field-end');
+        activities.forEach(act => {
+            const currentName = act.name;
+            const id = act.id;
+            const startStr = act.startStr;
+            const endStr = act.endStr;
 
-            const startStr = getActualTime(startContainer);
-            const endStr = getActualTime(endContainer);
+            const s = timeToMin(startStr);
+            let e = timeToMin(endStr);
+            let duration = e - s;
+            if (duration < 0) { duration += 1440; e += 1440; }
 
-            if (startStr && endStr) {
-                const s = timeToMin(startStr);
-                let e = timeToMin(endStr);
-                let duration = e - s;
-                if (duration < 0) { duration += 1440; e += 1440; }
+            if (firstStartTime === null) {
+                firstStartTime = s; currentShiftEnd = s + duration;
+            } else {
+                let adjustedStart = s;
+                while (adjustedStart < currentShiftEnd - 1440) adjustedStart += 1440;
+                if (adjustedStart < firstStartTime) adjustedStart += 1440;
+                let adjustedEnd = adjustedStart + duration;
+                if (adjustedEnd > currentShiftEnd) currentShiftEnd = adjustedEnd;
+            }
 
-                if (firstStartTime === null) {
-                    firstStartTime = s; currentShiftEnd = s + duration;
-                } else {
-                    let adjustedStart = s;
-                    while (adjustedStart < currentShiftEnd - 1440) adjustedStart += 1440;
-                    if (adjustedStart < firstStartTime) adjustedStart += 1440;
-                    let adjustedEnd = adjustedStart + duration;
-                    if (adjustedEnd > currentShiftEnd) currentShiftEnd = adjustedEnd;
+            if (currentName.toLowerCase().includes('przerwa')) totalBreakMinutes += duration;
+
+            let rule = COMPONENT_RULES[id];
+            if (!rule) {
+                const normCurrent = currentName.toLowerCase().trim();
+                const foundKey = Object.keys(COMPONENT_RULES).find(key => {
+                    const ruleName = COMPONENT_RULES[key].name.toLowerCase().trim();
+                    return normCurrent && normCurrent.includes(ruleName);
+                });
+                if (foundKey) {
+                    rule = COMPONENT_RULES[foundKey];
+                } else if (normCurrent.includes('objęcie pociągu') || normCurrent.includes('przyjęcie pojazdu') || normCurrent.includes('objecie')) {
+                    rule = { name: currentName || "Objęcie pociągu / Przyjęcie pojazdu", limit: 20 };
+                } else if (normCurrent.includes('przekazanie pociągu') || normCurrent.includes('zdanie pojazdu') || normCurrent.includes('przekazanie')) {
+                    rule = { name: currentName || "Przekazanie pociągu / Zdanie pojazdu", limit: 10 };
+                } else if (normCurrent.includes('próba hamulca') || normCurrent.includes('proba hamulca')) {
+                    rule = { name: currentName || "DK Próba hamulca", limit: null };
+                } else if (normCurrent.includes('kierownik manewrów') || normCurrent.includes('prace manewrowe') || normCurrent.includes('manewry')) {
+                    rule = { name: currentName || "DK Kierownik manewrów", limit: null };
                 }
+            }
 
-                if (currentName.toLowerCase().includes('przerwa')) totalBreakMinutes += duration;
-
-                let rule = COMPONENT_RULES[id];
-                if (!rule) {
-                    const normCurrent = currentName.toLowerCase().trim();
-                    const foundKey = Object.keys(COMPONENT_RULES).find(key => {
-                        const ruleName = COMPONENT_RULES[key].name.toLowerCase().trim();
-                        return normCurrent && normCurrent.includes(ruleName);
-                    });
-                    if (foundKey) {
-                        rule = COMPONENT_RULES[foundKey];
-                    } else if (normCurrent.includes('objęcie pociągu') || normCurrent.includes('przyjęcie pojazdu')) {
-                        rule = { name: currentName || "Objęcie pociągu / Przyjęcie pojazdu", limit: 20 };
-                    } else if (normCurrent.includes('przekazanie pociągu') || normCurrent.includes('zdanie pojazdu')) {
-                        rule = { name: currentName || "Przekazanie pociągu / Zdanie pojazdu", limit: 10 };
-                    } else if (normCurrent.includes('próba hamulca')) {
-                        rule = { name: currentName || "DK Próba hamulca", limit: null };
-                    } else if (normCurrent.includes('kierownik manewrów') || normCurrent.includes('prace manewrowe')) {
-                        rule = { name: currentName || "DK Kierownik manewrów", limit: null };
-                    }
-                }
-
-                if (rule) {
-                    const counted = rule.limit ? Math.min(duration, rule.limit) : duration;
-                    totalMinutes += counted;
-                    listContainer.innerHTML += `<div class="cn-item"><b>${startStr} - ${endStr}</b>: ${counted} min<br><small>${rule.name}</small></div>`;
-                }
+            if (rule) {
+                const counted = rule.limit ? Math.min(duration, rule.limit) : duration;
+                totalMinutes += counted;
+                listContainer.innerHTML += `<div class="cn-item"><b>${startStr} - ${endStr}</b>: ${counted} min<br><small>${rule.name}</small></div>`;
+            } else {
+                listContainer.innerHTML += `<div class="cn-item" style="border-left-color: #94a3b8; opacity: 0.85;"><b>${startStr} - ${endStr}</b>: ${duration} min<br><small>${currentName}</small></div>`;
             }
         });
 
@@ -314,6 +1119,15 @@
         document.getElementById('cn-res-n').innerText = `Czas Niebezp.: ${totalMinutes} min`;
         document.getElementById('cn-res-work').innerText = `Czas pracy: ${formatHM(totalWorkMinutes)}`;
         document.getElementById('cn-res-break').innerText = `Przerwa: ${totalBreakMinutes} min`;
+
+        if (totalMinutes === 0 && activities.length > 0) {
+            listContainer.innerHTML += `
+                <div class="cn-item" style="border-left-color: #f59e0b; background: #fffbeb;">
+                    <b>⚠️ Naliczono 0 min niebezpiecznych</b><br>
+                    <small>Wykryto ${activities.length} czynności, ale żadna nie pasowała do reguł Czasu Niebezpiecznego. Sprawdź <b>„🔍 Diagnoza DOM”</b> poniżej.</small>
+                </div>`;
+            runDiagnostics();
+        }
     };
 
     // --- 5. LOGIKA FORMULARZA OPÓŹNIEŃ I KOMENTARZY ---
@@ -447,10 +1261,9 @@
             return;
         }
 
-        const commentArea = document.querySelector("#comment");
-        if (!commentArea) return alert("Nie znaleziono pola komentarza w systemie! (Zapisz/Zastosuj wykaz przed dodaniem komentarza)");
+        const commentArea = findDutyCommentArea();
 
-        let currentText = commentArea.value;
+        let currentText = commentArea ? (commentArea.value || commentArea.textContent || "") : "";
         let textWithoutN = currentText.replace(/N:\s*\d+m/g, "").trim();
 
         pendingDelays.forEach(d => {
@@ -460,9 +1273,67 @@
         });
 
         const finalN = `N: ${totalMinutes}m`;
-        commentArea.value = textWithoutN ? `${finalN}\n${textWithoutN}` : finalN;
+        const updatedComment = textWithoutN ? `${finalN}\n${textWithoutN}` : finalN;
 
-        commentArea.dispatchEvent(new Event('input', { bubbles: true }));
+        if (!commentArea) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(updatedComment);
+            }
+            prompt("Nie wykryto pola komentarza służby (rozwiń stopkę karty służby przed kliknięciem).\n\nSkopiowano tekst do schowka, możesz wkleić go ręcznie:", updatedComment);
+            return;
+        }
+
+        // Ustawienie wartości kompatybilne z Angular Reactive Forms / React / Plain DOM
+        if (commentArea.tagName === 'TEXTAREA' || commentArea.tagName === 'INPUT') {
+            try {
+                let proto = commentArea;
+                let desc = null;
+                while (proto) {
+                    desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                    if (desc && desc.set) break;
+                    proto = Object.getPrototypeOf(proto);
+                }
+                if (desc && desc.set) {
+                    desc.set.call(commentArea, updatedComment);
+                } else {
+                    commentArea.value = updatedComment;
+                }
+            } catch(e) {
+                commentArea.value = updatedComment;
+            }
+        } else if (commentArea.isContentEditable) {
+            commentArea.innerText = updatedComment;
+        } else {
+            commentArea.value = updatedComment;
+        }
+
+        // Zdarzenia wejścia dla Angular Reactive Forms
+        commentArea.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+        commentArea.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+        commentArea.dispatchEvent(new Event('blur', { bubbles: true, cancelable: true }));
+
+        // Płynne przewinięcie do pola komentarza i żółte wyróżnienie wizualne
+        try {
+            commentArea.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            commentArea.focus();
+
+            const origTransition = commentArea.style.transition;
+            const origBg = commentArea.style.backgroundColor;
+            const origBorder = commentArea.style.border;
+            const origBoxShadow = commentArea.style.boxShadow;
+
+            commentArea.style.transition = 'all 0.4s ease';
+            commentArea.style.backgroundColor = '#fef08a'; // jaskrawożółte tło
+            commentArea.style.border = '2px solid #f59e0b'; // pomarańczowa ramka ostrzegawcza
+            commentArea.style.boxShadow = '0 0 15px rgba(245, 158, 11, 0.6)';
+
+            setTimeout(() => {
+                commentArea.style.backgroundColor = origBg;
+                commentArea.style.border = origBorder;
+                commentArea.style.boxShadow = origBoxShadow;
+                commentArea.style.transition = origTransition;
+            }, 4000);
+        } catch(e) {}
 
         pendingDelays = [];
         renderPendingDelays();
@@ -479,17 +1350,52 @@
             btnDelay.click();
         }
 
-        alert("Komentarz systemowy pomyślnie zaktualizowany!");
+        setTimeout(() => {
+            alert(`✅ Komentarz służby pomyślnie zaktualizowany!\n\nWpisano:\n${updatedComment}\n\nPole komentarza na dole strony zostało podświetlone na żółto.`);
+        }, 150);
     };
 
     document.getElementById('cn-c').onclick = calculate;
+
+    const btnDiag = document.getElementById('cn-btn-diag');
+    if (btnDiag) {
+        btnDiag.onclick = () => {
+            const diagContainer = document.getElementById('cn-diag-container');
+            const copyBtn = document.getElementById('cn-btn-copy-diag');
+            if (diagContainer && diagContainer.style.display === 'block') {
+                diagContainer.style.display = 'none';
+                if (copyBtn) copyBtn.style.display = 'none';
+            } else {
+                runDiagnostics();
+            }
+        };
+    }
+
+    const btnCopyDiag = document.getElementById('cn-btn-copy-diag');
+    if (btnCopyDiag) {
+        btnCopyDiag.onclick = function() {
+            const diagContainer = document.getElementById('cn-diag-container');
+            const text = diagContainer ? (diagContainer.innerText || diagContainer.textContent) : runDiagnostics();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => {
+                    const origText = this.innerText;
+                    this.innerText = '✅ Skopiowano do schowka!';
+                    setTimeout(() => { this.innerText = origText; }, 2000);
+                }).catch(() => {
+                    prompt('Skopiuj raport diagnostyczny ręcznie:', text);
+                });
+            } else {
+                prompt('Skopiuj raport diagnostyczny ręcznie:', text);
+            }
+        };
+    }
 
     // --- 6. LOGIKA INTELIGENTNEGO PRZESUNIĘCIA (Z WYRÓŻNIENIEM WIZUALNYM) ---
     document.getElementById('cn-btn-smart-shift').onclick = function() {
         const components = [];
         let i = 0;
 
-        while (document.getElementById(`components_${i}_startTime`)) {
+        while (i < 200 && document.getElementById(`components_${i}_startTime`)) {
             const typeEl = document.getElementById(`components_${i}_type`);
             const startEl = document.getElementById(`components_${i}_startTime`);
             const endEl = document.getElementById(`components_${i}_endTime`);
@@ -499,14 +1405,34 @@
                     index: i,
                     type: typeEl ? typeEl.value : `Czynność ${i+1}`,
                     start: startEl.value,
-                    end: endEl.value
+                    end: endEl.value,
+                    startEl: startEl,
+                    endEl: endEl
                 });
             }
             i++;
         }
 
+        // Jeśli brak tradycyjnych pól po ID, spróbuj pobrać czynności z nowego parsera DOM
         if (components.length === 0) {
-            alert("Nie znaleziono czynności. Upewnij się, że wykaz pracy jest rozwinięty i widoczny na ekranie.");
+            const parsedActivities = parseAllActivities();
+            parsedActivities.forEach((act, idx) => {
+                if (act.startEl && act.endEl && act.startStr && act.endStr) {
+                    components.push({
+                        index: idx,
+                        type: act.name || `Czynność ${idx + 1}`,
+                        start: act.startStr,
+                        end: act.endStr,
+                        startEl: act.startEl,
+                        endEl: act.endEl,
+                        element: act.element
+                    });
+                }
+            });
+        }
+
+        if (components.length === 0) {
+            alert("Nie znaleziono czynności. Upewnij się, że wykaz pracy jest rozwinięty i widoczny na ekranie (w trybie edycji dla przesunięcia czasów).");
             return;
         }
 
@@ -629,11 +1555,12 @@
                 }
 
                 if (!hiddenField && element.parentElement) {
+                    const cardParent = element.closest('.component-info, [data-cy*="component"], [data-cy="ivu-labeled-text-container"], div.grid, tr, li');
                     hiddenField = element.parentElement.querySelector(`input[type="hidden"][id*="${fieldType}Seconds"]`) ||
-                                  element.closest('.component-info').querySelector(`input[type="hidden"][id*="${fieldType}Seconds"]`);
+                                  (cardParent ? cardParent.querySelector(`input[type="hidden"][id*="${fieldType}Seconds"]`) : null);
                 }
 
-                if (hiddenField) {
+                if (hiddenField && hiddenField !== element) {
                     hiddenField.value = newSeconds;
                     hiddenField.dispatchEvent(new Event('input', { bubbles: true }));
                     hiddenField.dispatchEvent(new Event('change', { bubbles: true }));
@@ -644,8 +1571,8 @@
                 const n = c.index;
                 if (n < startIndex || n > endIndex) continue;
 
-                const startEl = document.getElementById(`components_${n}_startTime`);
-                const endEl = document.getElementById(`components_${n}_endTime`);
+                const startEl = c.startEl || document.getElementById(`components_${n}_startTime`);
+                const endEl = c.endEl || document.getElementById(`components_${n}_endTime`);
 
                 if (startIndex === endIndex) {
                     if (sFirstStart) updateField(startEl, c.start, shiftMinutes, n, 'startTime');
