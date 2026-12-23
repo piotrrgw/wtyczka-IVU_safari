@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Czas Niebezpieczny (Mobile v3.16.1)
+// @name         Czas Niebezpieczny (Mobile v3.17.0)
 // @namespace    http://tampermonkey.net/
-// @version      3.16.1
-// @description  Czytelna nakładka. Wstawianie opóźnień (kolejkowanie), ulepszony layout i wizualne wyróżnianie zmienionych pól IVU.
+// @version      3.17.0
+// @description  Czytelna nakładka IVU.pad (Angular 21). Liczenie czasu niebezpiecznego, obsługa limitu 255 znaków komentarza, przesuwanie godzin (Reactive Forms) i podgląd szczegółów służby.
 // @author       Piotr M 🚂, Thundo, Gemini
 // @icon         data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚂</text></svg>
 // @match        *://irena1.intercity.pl/*
@@ -17,7 +17,8 @@
 
     if (window.top !== window.self) return;
 
-    const CURRENT_VERSION = '3.16.1';
+    const CURRENT_VERSION = '3.17.0';
+    const DEFAULT_COMMENT_MAX_LENGTH = 255;
     const SCRIPT_URL = 'https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/czas-niebezpieczny_iOS-safari.js';
 
     // === POMOCNICY CZASU ===
@@ -161,6 +162,9 @@
         .cn-input:focus, .cn-select:focus { outline: none; border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15); }
 
         #cn-del-preview { background: #f1f5f9; border: 1px dashed #cbd5e1; padding: 12px; border-radius: 8px; font-family: monospace; font-size: 13px; color: #475569; min-height: 20px; word-break: break-word; }
+        #cn-comment-counter { font-size: 12px; font-weight: 700; text-align: center; padding: 8px 10px; border-radius: 8px; margin-top: 4px; margin-bottom: 4px; background: #f8fafc; border: 1px solid #e2e8f0; color: #475569; }
+        #cn-comment-counter.warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+        #cn-comment-counter.over { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
 
         #cn-l { max-height: 160px; overflow-y: auto; font-size: 13px; color: #334155; margin-top: 15px; padding-right: 5px; }
         .cn-item { margin-bottom: 8px; padding: 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; border-left: 4px solid #004494; box-shadow: 0 1px 3px rgba(0,0,0,0.02); }
@@ -221,6 +225,7 @@
             <div id="cn-pending-delays"></div>
         </div>
 
+        <div id="cn-comment-counter" aria-live="polite">Komentarz służby: 0 / 255 znaków</div>
         <button id="cn-btn-insert-all" class="cn-b">WSTAW KOMENTARZ</button>
 
         <div id="cn-l">Gotowy do pracy...</div>
@@ -279,6 +284,9 @@
 
     function toggleBoxOpen() {
         box.classList.toggle('open');
+        if (box.classList.contains('open')) {
+            updateCommentCounter();
+        }
         if (!checkedForUpdate) { checkForUpdates(); checkedForUpdate = true; }
     }
     const closeBtn = box.querySelector('.cn-x');
@@ -481,15 +489,22 @@
                 let name = "";
                 let id = null;
 
-                // Odczyt nazwy/typu czynności
+                // Odczyt nazwy/typu czynności (Angular 21 IVU.pad: button[data-cy="select-input"] lub tryb podglądu ivu-labeled-text-value)
                 let rawTypeName = "";
                 if (typeContainer) {
-                    const sel = typeContainer.querySelector('select, [data-cy="select-input"] select');
-                    if (sel) {
-                        const opt = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
-                        const optText = opt ? (opt.text || opt.innerText || "").trim() : "";
-                        rawTypeName = optText || sel.value || "";
-                        id = sel.value || null;
+                    const selectBtn = typeContainer.querySelector('button[data-cy="select-input"], [data-cy="select-input"]:not(select):not(input)');
+                    if (selectBtn && selectBtn.textContent.trim()) {
+                        rawTypeName = selectBtn.textContent.trim();
+                        id = selectBtn.getAttribute('data-val') || selectBtn.getAttribute('data-id') || null;
+                    }
+                    if (!rawTypeName) {
+                        const sel = typeContainer.querySelector('select, [data-cy="select-input"] select');
+                        if (sel) {
+                            const opt = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+                            const optText = opt ? (opt.text || opt.innerText || "").trim() : "";
+                            rawTypeName = optText || sel.value || "";
+                            id = sel.value || null;
+                        }
                     }
                     if (!rawTypeName) {
                         const inp = typeContainer.querySelector('input:not([type="hidden"]), [data-cy="select-input"] input');
@@ -499,10 +514,16 @@
                         }
                     }
                     if (!rawTypeName) {
+                        const labeledVal = typeContainer.querySelector('[data-cy="ivu-labeled-text-value"]');
+                        if (labeledVal && labeledVal.textContent.trim()) {
+                            rawTypeName = labeledVal.textContent.trim();
+                        }
+                    }
+                    if (!rawTypeName) {
                         let clone = null;
                         try { clone = typeContainer.cloneNode(true); } catch(e){}
                         if (clone) {
-                            clone.querySelectorAll('label, [data-cy*="label"], [class*="label"], i, .material-icons, [class*="icon"]').forEach(el => el.remove());
+                            clone.querySelectorAll('label, [data-cy*="label"], [class*="label"], [data-cy="ivu-select-input-error"], [data-cy*="error"], mat-icon, i, .material-icons, [class*="icon"]').forEach(el => el.remove());
                             rawTypeName = clone.textContent.trim();
                         } else {
                             rawTypeName = typeContainer.textContent.trim();
@@ -512,11 +533,19 @@
 
                 name = cleanActivityTypeName(rawTypeName);
 
-                // Dopasowanie reguły kolejowej
+                // Dopasowanie reguły kolejowej (najpierw z czystej nazwy czynności, fallback na kontener bez komentarza)
                 if (id && COMPONENT_RULES[id]) {
                     name = COMPONENT_RULES[id].name;
                 } else {
-                    const detected = detectActivityRuleFromText(name) || detectActivityRuleFromText(comp.textContent);
+                    let detected = detectActivityRuleFromText(name);
+                    if (!detected && !name) {
+                        let compClone = null;
+                        try { compClone = comp.cloneNode(true); } catch(e){}
+                        if (compClone) {
+                            compClone.querySelectorAll('[data-cy*="comment"], textarea, [data-cy*="error"]').forEach(el => el.remove());
+                            detected = detectActivityRuleFromText(compClone.textContent);
+                        }
+                    }
                     if (detected) {
                         if (!detected.rule && detected.name === "Przerwa") {
                             if (!name) name = detected.name;
@@ -591,6 +620,55 @@
                         startEl,
                         endEl,
                         element: comp
+                    });
+                }
+            });
+        });
+
+        if (activities.length > 0) return activities;
+
+        // 1b. Widok szczegółów służby z Planu służby (/mbweb/duty-detail/*): [data-cy="allocation-detail-row-frame-container"]
+        docs.forEach(doc => {
+            const detailRows = Array.from(doc.querySelectorAll('[data-cy="allocation-detail-row-frame-container"]'))
+                .filter(el => !el.closest('#cn-box, #userscripts-cn-float-btn'));
+            if (detailRows.length === 0) return;
+
+            detailRows.forEach((row, idx) => {
+                const typeEl = row.querySelector('[data-cy="allocation-detail-row-frame-values-display-type"]');
+                const startElNode = row.querySelector('[data-cy="allocation-detail-row-frame-start-time"]');
+                const endElNode = row.querySelector('[data-cy="allocation-detail-row-frame-end-time"]');
+
+                let name = typeEl ? cleanActivityTypeName(typeEl.textContent) : "";
+                let id = null;
+
+                const detected = detectActivityRuleFromText(name);
+                if (detected) {
+                    if (detected.rule && detected.name) {
+                        name = detected.name;
+                        id = detected.id;
+                    } else if (!name && detected.name) {
+                        name = detected.name;
+                    }
+                }
+
+                const startMatch = startElNode?.textContent?.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                const endMatch = endElNode?.textContent?.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                let startStr = startMatch ? startMatch[0] : null;
+                let endStr = endMatch ? endMatch[0] : null;
+
+                if (startStr && endStr) {
+                    if (/^\d:\d{2}$/.test(startStr)) startStr = "0" + startStr;
+                    if (/^\d:\d{2}$/.test(endStr)) endStr = "0" + endStr;
+
+                    activities.push({
+                        index: activities.length,
+                        name: name || `Czynność ${idx + 1}`,
+                        id: id || null,
+                        startStr,
+                        endStr,
+                        startEl: null,
+                        endEl: null,
+                        element: row
                     });
                 }
             });
@@ -815,7 +893,7 @@
         );
     };
 
-    const findDutyCommentArea = () => {
+    const findDutyCommentArea = (allowAutoExpand = false) => {
         const docs = getAllDocuments();
         for (const doc of docs) {
             // 1. Priorytet: Główny kontener komentarza całej służby IVU.pad: [data-cy="actual-duty-detail-comment"]
@@ -828,16 +906,26 @@
                 if (innerArea) return innerArea;
             }
 
-            // 2. Jeśli kontener nie został odnaleziony lub jest zwinięty, spróbuj rozwinąć stopkę karty służby
-            const expandFooterBtn = doc.querySelector(
-                '[data-cy="allocation-item-card-footer-expand-button"], [data-cy*="footer-expand-button"], [data-cy*="footer-expand"]'
-            );
-            if (expandFooterBtn && expandFooterBtn.getAttribute('aria-expanded') !== 'true') {
-                try {
-                    expandFooterBtn.click();
-                    const afterExpand = doc.querySelector('[data-cy="actual-duty-detail-comment"] textarea, [data-cy="actual-duty-detail-comment"] input:not([type="hidden"])');
-                    if (afterExpand) return afterExpand;
-                } catch(e) {}
+            // 2. Jeśli kontener nie został odnaleziony bo karta jest zwinięta, rozwiń kartę klikając wewnętrzny <button> (tylko przy akcji wstawiania i gdy ikona to expand_more)
+            if (allowAutoExpand) {
+                const expandWrappers = doc.querySelectorAll(
+                    '[data-cy="allocation-item-card-header-expand-button"], [data-cy="allocation-item-card-footer-expand-button"], [data-cy*="footer-expand-button"], [data-cy*="footer-expand"]'
+                );
+                for (const wrapper of expandWrappers) {
+                    const btn = wrapper.tagName === 'BUTTON' ? wrapper : wrapper.querySelector('button[data-cy="ivu-button"], button');
+                    if (!btn) continue;
+                    const iconTxt = (btn.querySelector('mat-icon, [data-cy="ivu-button-icon"], .material-icons')?.textContent || "").trim().toLowerCase();
+                    const ariaExpanded = btn.getAttribute('aria-expanded') || wrapper.getAttribute('aria-expanded');
+                    // Nigdy nie klikaj, gdy karta jest już rozwinięta (expand_less lub aria-expanded="true")
+                    if (iconTxt === 'expand_less' || ariaExpanded === 'true') continue;
+                    if (iconTxt === 'expand_more' || ariaExpanded === 'false') {
+                        try {
+                            btn.click();
+                            const afterExpand = doc.querySelector('[data-cy="actual-duty-detail-comment"] textarea, [data-cy="actual-duty-detail-comment"] input:not([type="hidden"])');
+                            if (afterExpand) return afterExpand;
+                        } catch(e) {}
+                    }
+                }
             }
 
             // 3. Wyszukiwanie kontenerów komentarza służby z wykluczeniem pól pojedynczych czynności
@@ -912,6 +1000,7 @@
                 return { nr: i + 1, id: f.id || null, src: f.src || null, dostepna };
             }),
             liczbaElementowActualDutyComponentContainer: 0,
+            liczbaElementowDutyDetailRow: 0,
             liczbaElementowComponentInfo: 0,
             liczbaElementowDataCyContainer: 0,
             wykryteAtrybutyDataCy: [],
@@ -929,6 +1018,7 @@
 
         docs.forEach(doc => {
             report.liczbaElementowComponentInfo += doc.querySelectorAll('.component-info').length;
+            report.liczbaElementowDutyDetailRow += doc.querySelectorAll('[data-cy="allocation-detail-row-frame-container"]').length;
 
             doc.querySelectorAll('[data-cy]').forEach(el => {
                 if (el.closest('#cn-box, #userscripts-cn-float-btn')) return;
@@ -948,7 +1038,13 @@
                     const startEl = comp.querySelector('[data-cy*="component-start-time"], [data-cy*="start-time"]');
                     const endEl = comp.querySelector('[data-cy*="component-end-time"], [data-cy*="end-time"]');
 
-                    let typ = typeEl ? (typeEl.querySelector('select, input')?.value || cleanActivityTypeName(typeEl.textContent)) : null;
+                    let typ = null;
+                    if (typeEl) {
+                        const selBtn = typeEl.querySelector('button[data-cy="select-input"]');
+                        const labeledVal = typeEl.querySelector('[data-cy="ivu-labeled-text-value"]');
+                        const rawT = selBtn?.textContent?.trim() || typeEl.querySelector('select, input')?.value || labeledVal?.textContent?.trim() || cleanActivityTypeName(typeEl.textContent);
+                        typ = cleanActivityTypeName(rawT);
+                    }
                     let start = startEl ? (startEl.querySelector('input')?.value || startEl.textContent.trim()) : null;
                     let end = endEl ? (endEl.querySelector('input')?.value || endEl.textContent.trim()) : null;
 
@@ -1119,6 +1215,7 @@
         document.getElementById('cn-res-n').innerText = `Czas Niebezp.: ${totalMinutes} min`;
         document.getElementById('cn-res-work').innerText = `Czas pracy: ${formatHM(totalWorkMinutes)}`;
         document.getElementById('cn-res-break').innerText = `Przerwa: ${totalBreakMinutes} min`;
+        updateCommentCounter();
 
         if (totalMinutes === 0 && activities.length > 0) {
             listContainer.innerHTML += `
@@ -1150,10 +1247,84 @@
         } catch (error) {}
     };
 
+    // Ustawienie wartości kompatybilne z Angular Reactive Forms / React / Plain DOM
+    const setNativeFormValue = (element, value) => {
+        if (!element) return;
+        if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT') {
+            try {
+                let proto = element;
+                let desc = null;
+                while (proto) {
+                    desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                    if (desc && desc.set) break;
+                    proto = Object.getPrototypeOf(proto);
+                }
+                if (desc && desc.set) {
+                    desc.set.call(element, value);
+                } else {
+                    element.value = value;
+                }
+            } catch(e) {
+                element.value = value;
+            }
+        } else if (element.isContentEditable) {
+            element.innerText = value;
+        } else {
+            element.value = value;
+        }
+    };
+
+    const getCommentMaxLength = (commentArea) => {
+        const attrVal = commentArea ? parseInt(commentArea.getAttribute('maxlength'), 10) : NaN;
+        return (!isNaN(attrVal) && attrVal > 0) ? attrVal : DEFAULT_COMMENT_MAX_LENGTH;
+    };
+
+    const buildUpdatedComment = (commentArea, delaysList) => {
+        const currentText = commentArea ? (commentArea.value || commentArea.textContent || "").trim() : "";
+        let textWithoutN = currentText.replace(/N:\s*\d+m/g, "").trim();
+
+        delaysList.forEach(d => {
+            if (d && !textWithoutN.includes(d)) {
+                textWithoutN = textWithoutN ? `${textWithoutN}\n${d}` : d;
+            }
+        });
+
+        const finalN = `N: ${totalMinutes}m`;
+        return textWithoutN ? `${finalN}\n${textWithoutN}` : finalN;
+    };
+
+    const updateCommentCounter = () => {
+        const counterEl = document.getElementById('cn-comment-counter');
+        if (!counterEl) return;
+
+        const commentArea = findDutyCommentArea(false);
+        const maxLen = getCommentMaxLength(commentArea);
+        const nr = document.getElementById('cn-del-nr')?.value?.trim() || "";
+        const previewDelays = [...pendingDelays];
+        if (nr) {
+            const draftTxt = getCurrentDelayDraft();
+            if (draftTxt) previewDelays.push(draftTxt);
+        }
+
+        const planned = buildUpdatedComment(commentArea, previewDelays);
+        const len = planned.length;
+        counterEl.classList.remove('warn', 'over');
+        if (len > maxLen) {
+            counterEl.classList.add('over');
+            counterEl.innerText = `⚠️ Komentarz służby: ${len} / ${maxLen} znaków (przekroczono limit IVU!)`;
+        } else if (len >= Math.floor(maxLen * 0.85)) {
+            counterEl.classList.add('warn');
+            counterEl.innerText = `Komentarz służby: ${len} / ${maxLen} znaków (blisko limitu)`;
+        } else {
+            counterEl.innerText = `Komentarz służby: ${len} / ${maxLen} znaków`;
+        }
+    };
+
     const renderPendingDelays = () => {
         const container = document.getElementById('cn-pending-delays');
         if (pendingDelays.length === 0) {
             container.innerHTML = '';
+            updateCommentCounter();
             return;
         }
         let html = '<div style="font-size:12px; font-weight:700; color:#0f172a; margin-top:8px; margin-bottom:8px;">Oczekujące wpisy na liście:</div>';
@@ -1164,6 +1335,7 @@
                      </div>`;
         });
         container.innerHTML = html;
+        updateCommentCounter();
     };
 
     document.getElementById('cn-delay-container').addEventListener('click', (e) => {
@@ -1201,7 +1373,7 @@
         updatePreview();
     });
 
-    const updatePreview = () => {
+    const getCurrentDelayDraft = () => {
         const nr = document.getElementById('cn-del-nr').value.trim();
         const st = document.getElementById('cn-del-st').value.trim();
         let rs = selectReason.value;
@@ -1213,8 +1385,13 @@
         if (st) txt += ` < ${st}>`;
         if (rs) txt += ` ${rs}`;
         if (tm) txt += ` +${tm} min`;
+        return txt;
+    };
 
+    const updatePreview = () => {
+        const txt = getCurrentDelayDraft();
         document.getElementById('cn-del-preview').innerText = txt ? `Podgląd: ${txt}` : 'Podgląd: (wypełnij formularz)';
+        updateCommentCounter();
         return txt;
     };
 
@@ -1261,74 +1438,55 @@
             return;
         }
 
-        const commentArea = findDutyCommentArea();
+        const commentArea = findDutyCommentArea(true);
+        const maxLen = getCommentMaxLength(commentArea);
+        const updatedComment = buildUpdatedComment(commentArea, pendingDelays);
 
-        let currentText = commentArea ? (commentArea.value || commentArea.textContent || "") : "";
-        let textWithoutN = currentText.replace(/N:\s*\d+m/g, "").trim();
-
-        pendingDelays.forEach(d => {
-            if (!textWithoutN.includes(d)) {
-                textWithoutN = textWithoutN ? `${textWithoutN}\n${d}` : d;
-            }
-        });
-
-        const finalN = `N: ${totalMinutes}m`;
-        const updatedComment = textWithoutN ? `${finalN}\n${textWithoutN}` : finalN;
+        if (updatedComment.length > maxLen) {
+            const proceed = window.confirm(
+                `⚠️ Uwaga: Komentarz ma ${updatedComment.length} znaków, a limit pola w IVU wynosi ${maxLen} znaków.\n\n` +
+                `IVU może odrzucić lub przyciąć nadmiarowy tekst przy wysyłce.\n\n` +
+                `Kliknij „Anuluj”, aby skrócić wpisy, lub „OK”, aby mimo to wstawić tekst.`
+            );
+            if (!proceed) return;
+        }
 
         if (!commentArea) {
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(updatedComment);
             }
-            prompt("Nie wykryto pola komentarza służby (rozwiń stopkę karty służby przed kliknięciem).\n\nSkopiowano tekst do schowka, możesz wkleić go ręcznie:", updatedComment);
+            prompt("Nie wykryto pola komentarza służby (rozwiń kartę służby przed kliknięciem).\n\nSkopiowano tekst do schowka, możesz wkleić go ręcznie:", updatedComment);
             return;
         }
 
         // Ustawienie wartości kompatybilne z Angular Reactive Forms / React / Plain DOM
-        if (commentArea.tagName === 'TEXTAREA' || commentArea.tagName === 'INPUT') {
-            try {
-                let proto = commentArea;
-                let desc = null;
-                while (proto) {
-                    desc = Object.getOwnPropertyDescriptor(proto, 'value');
-                    if (desc && desc.set) break;
-                    proto = Object.getPrototypeOf(proto);
-                }
-                if (desc && desc.set) {
-                    desc.set.call(commentArea, updatedComment);
-                } else {
-                    commentArea.value = updatedComment;
-                }
-            } catch(e) {
-                commentArea.value = updatedComment;
-            }
-        } else if (commentArea.isContentEditable) {
-            commentArea.innerText = updatedComment;
-        } else {
-            commentArea.value = updatedComment;
-        }
+        setNativeFormValue(commentArea, updatedComment);
 
         // Zdarzenia wejścia dla Angular Reactive Forms
         commentArea.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
         commentArea.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
         commentArea.dispatchEvent(new Event('blur', { bubbles: true, cancelable: true }));
 
-        // Płynne przewinięcie do pola komentarza i żółte wyróżnienie wizualne
+        // Płynne przewinięcie do pola komentarza i żółte wyróżnienie wizualne (czytelne także w dark-theme)
         try {
             commentArea.scrollIntoView({ behavior: 'smooth', block: 'center' });
             commentArea.focus();
 
             const origTransition = commentArea.style.transition;
             const origBg = commentArea.style.backgroundColor;
+            const origColor = commentArea.style.color;
             const origBorder = commentArea.style.border;
             const origBoxShadow = commentArea.style.boxShadow;
 
             commentArea.style.transition = 'all 0.4s ease';
-            commentArea.style.backgroundColor = '#fef08a'; // jaskrawożółte tło
-            commentArea.style.border = '2px solid #f59e0b'; // pomarańczowa ramka ostrzegawcza
-            commentArea.style.boxShadow = '0 0 15px rgba(245, 158, 11, 0.6)';
+            commentArea.style.setProperty('background-color', '#fef08a', 'important');
+            commentArea.style.setProperty('color', '#0f172a', 'important');
+            commentArea.style.setProperty('border', '2px solid #f59e0b', 'important');
+            commentArea.style.setProperty('box-shadow', '0 0 15px rgba(245, 158, 11, 0.6)', 'important');
 
             setTimeout(() => {
                 commentArea.style.backgroundColor = origBg;
+                commentArea.style.color = origColor;
                 commentArea.style.border = origBorder;
                 commentArea.style.boxShadow = origBoxShadow;
                 commentArea.style.transition = origTransition;
@@ -1525,17 +1683,19 @@
                 const newTotalMinutes = timeToMin(originalTimeStr) + addMinutes;
                 const newTime = minToTime(newTotalMinutes);
 
-                element.value = newTime;
+                setNativeFormValue(element, newTime);
 
-                // --- WIZUALNE WYRÓŻNIENIE EDYTOWANEGO POLA ---
+                // --- WIZUALNE WYRÓŻNIENIE EDYTOWANEGO POLA (czytelne także w natywnym dark-theme Angular 21) ---
                 element.style.transition = "all 0.3s ease";
-                element.style.backgroundColor = "#fef08a"; // Jaskrawe, żółte tło (sygnalizujące ostrzeżenie)
-                element.style.color = "#b91c1c"; // Ciemnoczerwony, wyraźny tekst
-                element.style.fontWeight = "900"; // Ekstra pogrubienie
-                element.style.boxShadow = "inset 0 0 5px rgba(245,158,11,0.3)";
+                element.style.setProperty("background-color", "#fef08a", "important");
+                element.style.setProperty("color", "#b91c1c", "important");
+                element.style.setProperty("font-weight", "900", "important");
+                element.style.setProperty("color-scheme", "light", "important");
+                element.style.setProperty("box-shadow", "inset 0 0 5px rgba(245,158,11,0.3)", "important");
 
-                element.dispatchEvent(new Event('input', { bubbles: true }));
-                element.dispatchEvent(new Event('change', { bubbles: true }));
+                element.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+                element.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+                element.dispatchEvent(new Event('blur', { bubbles: true, cancelable: true }));
                 if (element.parentElement) element.parentElement.classList.add('is-dirty');
 
                 // Aktualizacja sekund dla bazy danych (IVU)
