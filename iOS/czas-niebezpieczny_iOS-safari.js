@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Czas Niebezpieczny (Mobile v3.17.1)
+// @name         Czas Niebezpieczny (Mobile v3.18.0)
 // @namespace    http://tampermonkey.net/
-// @version      3.17.1
-// @description  Czytelna nakładka IVU.pad zoptymalizowana pod ekrany mobilne (320-440px, iOS safe-area, bottom-sheet, brak auto-zoom Safari). Liczenie czasu niebezpiecznego, limit 255 znaków i przesuwanie godzin.
+// @version      3.18.0
+// @description  Czytelna nakładka IVU.pad zoptymalizowana pod ekrany mobilne + automatyczny mostek do HARMO (harmo-ic): wykrywanie nadgodzin, dodatkowych czynności, minut niebezpiecznych i opóźnień.
 // @author       Piotr M 🚂, Thundo, Gemini
 // @icon         data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚂</text></svg>
 // @match        *://irena1.intercity.pl/*
@@ -17,8 +17,13 @@
 
     if (window.top !== window.self) return;
 
-    const CURRENT_VERSION = '3.17.1';
+    const CURRENT_VERSION = '3.18.0';
     const DEFAULT_COMMENT_MAX_LENGTH = 255;
+    const HARMO_BASE_URL = 'https://harmo-ic.web.app/';
+    const HARMO_EDITOR_URL = 'https://harmo-ic.web.app/edytor.html';
+    const HARMO_BASELINE_STORAGE_PREFIX = 'cn_ivu_baseline_v1:';
+    const HARMO_SYNCED_MONTHS_KEY = 'cn_harmo_synced_months_v1';
+    const HARMO_PLAN_TIMES_KEY = 'cn_harmo_plan_times_v1';
     const SCRIPT_URL = 'https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/czas-niebezpieczny_iOS-safari.js';
 
     // === POMOCNICY CZASU ===
@@ -51,6 +56,7 @@
         <div id="userscripts-cn-float-btn" role="button" aria-label="Otwórz Czas Niebezpieczny" title="Czas Niebezpieczny">
             <span class="cn-float-icon">🚂</span>
             <span class="cn-float-text">Czas Niebezpieczny</span>
+            <span id="cn-float-badge" aria-hidden="true"></span>
         </div>`;
 
     setInterval(function() {
@@ -123,6 +129,136 @@
             white-space: nowrap !important;
             display: inline-block !important;
         }
+        #cn-float-badge {
+            display: none !important;
+            align-items: center !important;
+            justify-content: center !important;
+            background: #f59e0b !important;
+            color: #0f172a !important;
+            font-size: 11px !important;
+            font-weight: 800 !important;
+            padding: 2px 6px !important;
+            border-radius: 999px !important;
+            line-height: 1.2 !important;
+            white-space: nowrap !important;
+        }
+        #cn-float-badge.visible { display: inline-flex !important; }
+        #cn-float-badge.has-ot { background: #22c55e !important; color: #052e16 !important; }
+
+        /* Karta mostu do HARMO (harmo-ic) */
+        #cn-harmo-card {
+            margin-top: 8px;
+            margin-bottom: 10px;
+            padding: 11px 12px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%);
+            border: 1.5px solid #93c5fd;
+            color: #0f172a;
+        }
+        .cn-harmo-title {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 13px;
+            font-weight: 800;
+            color: #1e3a8a;
+            margin-bottom: 6px;
+        }
+        .cn-harmo-meta {
+            font-size: 12px;
+            color: #334155;
+            margin-bottom: 7px;
+            font-weight: 600;
+        }
+        .cn-harmo-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            margin-bottom: 8px;
+        }
+        .cn-harmo-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 3px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            color: #1e293b;
+        }
+        .cn-harmo-pill.ot { background: #dcfce7; border-color: #86efac; color: #14532d; }
+        .cn-harmo-pill.danger { background: #fef3c7; border-color: #fcd34d; color: #78350f; }
+        .cn-harmo-pill.added { background: #e0e7ff; border-color: #a5b4fc; color: #312e81; }
+        .cn-harmo-changes {
+            margin: 0 0 8px 16px;
+            padding: 0;
+            font-size: 11.5px;
+            color: #334155;
+            line-height: 1.4;
+        }
+        #cn-btn-harmo-send {
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
+            margin-bottom: 0;
+            font-size: 13px;
+            padding: 11px 12px;
+        }
+        #cn-btn-harmo-send:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+        #cn-btn-harmo-template {
+            display: none;
+            background: #ffffff;
+            color: #1e3a8a;
+            border: 1.5px solid #93c5fd;
+            margin-top: 7px;
+            margin-bottom: 0;
+            font-size: 12px;
+            padding: 9px 10px;
+            box-shadow: none;
+            text-transform: none;
+        }
+        #cn-btn-harmo-template:active { background: #dbeafe; }
+
+        /* Nieblokujący toast po wysłaniu wykazu w IVU */
+        #cn-harmo-toast {
+            display: none;
+            position: fixed;
+            bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+            right: calc(12px + env(safe-area-inset-right, 0px));
+            left: calc(12px + env(safe-area-inset-left, 0px));
+            max-width: 400px;
+            margin-left: auto;
+            z-index: 999995;
+            background: #0f172a;
+            color: #f8fafc;
+            border: 2px solid #3b82f6;
+            border-radius: 14px;
+            padding: 12px 14px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            box-sizing: border-box;
+        }
+        #cn-harmo-toast.open { display: block; }
+        .cn-harmo-toast-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .cn-harmo-toast-text { font-size: 12.5px; line-height: 1.35; }
+        .cn-harmo-toast-actions { display: flex; gap: 8px; margin-top: 10px; }
+        .cn-harmo-toast-btn {
+            flex: 1;
+            min-height: 38px;
+            border: none;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        .cn-harmo-toast-btn.primary { background: #2563eb; color: #ffffff; }
+        .cn-harmo-toast-btn.close { flex: 0 0 auto; padding: 0 12px; background: #334155; color: #e2e8f0; }
 
         #cn-backdrop {
             display: none;
@@ -470,6 +606,22 @@
         <div id="cn-comment-counter" aria-live="polite">Komentarz służby: 0 / 255 znaków</div>
         <button id="cn-btn-insert-all" class="cn-b">WSTAW KOMENTARZ</button>
 
+        <div id="cn-harmo-card" aria-live="polite">
+            <div class="cn-harmo-title">
+                <span>🔗 Most do HARMO (harmo-ic)</span>
+                <span id="cn-harmo-status" style="font-size: 11px; font-weight: 700; color: #1d4ed8;">Auto-detekcja</span>
+            </div>
+            <div id="cn-harmo-meta" class="cn-harmo-meta">Otwórz Plan służby lub kartę pracy, aby wykryć dane dla HARMO.</div>
+            <div id="cn-harmo-month-row" style="display:none; margin-bottom: 8px;">
+                <label class="cn-label" for="cn-harmo-month-select">Wykryty harmonogram miesiąca:</label>
+                <select id="cn-harmo-month-select" class="cn-select" style="min-height: 40px; padding: 8px 10px;"></select>
+            </div>
+            <div id="cn-harmo-pills" class="cn-harmo-pills"></div>
+            <ul id="cn-harmo-changes" class="cn-harmo-changes" style="display:none;"></ul>
+            <button id="cn-btn-harmo-send" class="cn-b" type="button">🚀 Wyślij zmiany do HARMO</button>
+            <button id="cn-btn-harmo-template" class="cn-b" type="button">🛠️ Szablon służby → Edytor HARMO</button>
+        </div>
+
         <div id="cn-l">Gotowy do pracy...</div>
 
         <button id="cn-btn-diag" class="cn-btn-outline" style="border-color: #64748b; color: #475569; margin-top: 12px; margin-bottom: 6px; font-size: 13px; padding: 9px 10px;">
@@ -534,6 +686,7 @@
         backdrop.classList.toggle('open', willOpen);
         if (willOpen) {
             updateCommentCounter();
+            refreshHarmoBridgeUI();
         }
         if (!checkedForUpdate) { checkForUpdates(); checkedForUpdate = true; }
     }
@@ -1468,6 +1621,7 @@
         document.getElementById('cn-res-work').innerText = `Czas pracy: ${formatHM(totalWorkMinutes)}`;
         document.getElementById('cn-res-break').innerText = `Przerwa: ${totalBreakMinutes} min`;
         updateCommentCounter();
+        refreshHarmoBridgeUI();
 
         if (totalMinutes === 0 && activities.length > 0) {
             listContainer.innerHTML += `
@@ -2023,9 +2177,1097 @@
 
             modal.remove();
             calculate();
+            refreshHarmoBridgeUI();
             alert(`Sukces! Zaktualizowano czasy w interfejsie i bazie o ${shiftMinutes} min. Spójrz na podświetlone na żółto pola formularza przed kliknięciem "Zapisz".`);
         };
 
         document.getElementById('cn-modal-cancel').onclick = () => modal.remove();
     };
+
+    // --- 7. MOSTEK DO HARMO-IC Z AUTOMATYCZNYM WYKRYWANIEM NADGODZIN I ZMIAN DODATKOWYCH ---
+    const escapeHarmoHtml = (str) => String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const encodeHarmoPayload = (payload) => {
+        const json = JSON.stringify(payload || {});
+        const bytes = new TextEncoder().encode(json);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) {
+            binary += String.fromCharCode(bytes[i]);
+        }
+        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    };
+
+    const parsePolishDateToISO = (raw) => {
+        if (!raw) return '';
+        const isoMatch = String(raw).match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+        if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+        const plMatch = String(raw).match(/\b(\d{2})\.(\d{2})\.(\d{4})\b/);
+        if (plMatch) return `${plMatch[3]}-${plMatch[2]}-${plMatch[1]}`;
+        return '';
+    };
+
+    const extractDutyMetadata = () => {
+        const docs = getAllDocuments();
+        let date = '';
+        let shiftCode = '';
+        let isEditable = false;
+
+        // 1. Próba z URL (/mbweb/duty-detail/YYYY-MM-DD)
+        date = parsePolishDateToISO(window.location.pathname);
+
+        for (const doc of docs) {
+            if (!isEditable && doc.querySelector('[data-cy="actual-duty-detail-component-start-time"] input[type="time"]')) {
+                isEditable = true;
+            }
+
+            if (!date) {
+                const dateEl = doc.querySelector('[data-cy="actual-duty-detail-header-attribute-date"] [data-cy="ivu-labeled-text-value"], [data-cy="view-bar-sub-title"]');
+                if (dateEl) date = parsePolishDateToISO(dateEl.textContent);
+            }
+
+            if (!shiftCode) {
+                const abbrEl = doc.querySelector('[data-cy="actual-duty-detail-header-attribute-abbreviation"] [data-cy="ivu-labeled-text-value"]');
+                if (abbrEl && abbrEl.textContent.trim()) {
+                    shiftCode = abbrEl.textContent.trim();
+                } else {
+                    const nameEl = doc.querySelector('[data-cy="actual-duty-detail-name"]');
+                    if (nameEl && nameEl.textContent.trim()) {
+                        shiftCode = nameEl.textContent.replace(/\s*\([^)]*\)\s*/g, '').trim();
+                    }
+                }
+            }
+
+            // Fallback z etykiet ivu-labeled-text-container (np. widok /mbweb/duty-detail/*)
+            if (!date || !shiftCode) {
+                const labeled = doc.querySelectorAll('[data-cy="ivu-labeled-text-container"]');
+                for (const cont of labeled) {
+                    if (cont.closest('#cn-box, #userscripts-cn-float-btn')) continue;
+                    const l = (cont.querySelector('[data-cy="ivu-labeled-text-label"]')?.textContent || '').trim().toLowerCase();
+                    const v = (cont.querySelector('[data-cy="ivu-labeled-text-value"]')?.textContent || '').trim();
+                    if (!date && l === 'data') {
+                        date = parsePolishDateToISO(v);
+                    }
+                    if (!shiftCode && (l === 'numer służby' || l === 'służba')) {
+                        shiftCode = v;
+                    }
+                }
+            }
+        }
+
+        return { date, shiftCode, isEditable };
+    };
+
+    const computeActivitiesStats = (activities) => {
+        let dangerMins = 0;
+        let breakMins = 0;
+        let workMins = 0;
+        let firstStartTime = null;
+        let currentShiftEnd = null;
+        const items = [];
+
+        activities.forEach(act => {
+            const currentName = act.name || '';
+            const id = act.id;
+            const startStr = act.startStr;
+            const endStr = act.endStr;
+
+            const s = timeToMin(startStr);
+            let e = timeToMin(endStr);
+            let duration = e - s;
+            if (duration < 0) { duration += 1440; e += 1440; }
+
+            if (firstStartTime === null) {
+                firstStartTime = s;
+                currentShiftEnd = s + duration;
+            } else {
+                let adjustedStart = s;
+                while (adjustedStart < currentShiftEnd - 1440) adjustedStart += 1440;
+                if (adjustedStart < firstStartTime) adjustedStart += 1440;
+                const adjustedEnd = adjustedStart + duration;
+                if (adjustedEnd > currentShiftEnd) currentShiftEnd = adjustedEnd;
+            }
+
+            if (currentName.toLowerCase().includes('przerwa')) breakMins += duration;
+
+            let rule = COMPONENT_RULES[id];
+            if (!rule) {
+                const normCurrent = currentName.toLowerCase().trim();
+                const foundKey = Object.keys(COMPONENT_RULES).find(key => {
+                    const ruleName = COMPONENT_RULES[key].name.toLowerCase().trim();
+                    return normCurrent && normCurrent.includes(ruleName);
+                });
+                if (foundKey) {
+                    rule = COMPONENT_RULES[foundKey];
+                } else if (normCurrent.includes('objęcie pociągu') || normCurrent.includes('przyjęcie pojazdu') || normCurrent.includes('objecie')) {
+                    rule = { name: currentName, limit: 20 };
+                } else if (normCurrent.includes('przekazanie pociągu') || normCurrent.includes('zdanie pojazdu') || normCurrent.includes('przekazanie')) {
+                    rule = { name: currentName, limit: 10 };
+                } else if (normCurrent.includes('próba hamulca') || normCurrent.includes('proba hamulca')) {
+                    rule = { name: currentName, limit: null };
+                } else if (normCurrent.includes('kierownik manewrów') || normCurrent.includes('prace manewrowe') || normCurrent.includes('manewry')) {
+                    rule = { name: currentName, limit: null };
+                }
+            }
+            if (rule) {
+                dangerMins += rule.limit ? Math.min(duration, rule.limit) : duration;
+            }
+
+            items.push({ name: currentName, start: startStr, end: endStr });
+        });
+
+        if (firstStartTime !== null && currentShiftEnd !== null) {
+            workMins = currentShiftEnd - firstStartTime;
+        }
+
+        return {
+            timeStart: items.length > 0 ? items[0].start : '',
+            timeEnd: items.length > 0 ? items[items.length - 1].end : '',
+            workMins,
+            breakMins,
+            dangerMins,
+            items
+        };
+    };
+
+    const collectComponentComments = () => {
+        const result = [];
+        const docs = getAllDocuments();
+        for (const doc of docs) {
+            const containers = doc.querySelectorAll('[data-cy="actual-duty-detail-component-container"]');
+            containers.forEach(comp => {
+                if (comp.closest('#cn-box, #userscripts-cn-float-btn')) return;
+                const ta = comp.querySelector('[data-cy="actual-duty-detail-component-comment"] textarea');
+                const txt = (ta?.value || '').trim();
+                if (!txt) return;
+                const typeBtn = comp.querySelector('[data-cy="actual-duty-detail-component-type"] button[data-cy="select-input"], [data-cy="actual-duty-detail-component-type"] [data-cy="ivu-labeled-text-value"]');
+                const label = cleanActivityTypeName(typeBtn?.textContent || '') || 'Czynność';
+                result.push(`${label}: ${txt}`);
+            });
+        }
+        return result;
+    };
+
+    let baselineMemory = {};
+
+    const getBaselineKey = (meta) => {
+        const path = window.location.pathname || '/';
+        return `${HARMO_BASELINE_STORAGE_PREFIX}${path}:${meta.date || ''}:${meta.shiftCode || ''}`;
+    };
+
+    const getOrInitBaseline = (meta, stats) => {
+        if (!stats || stats.items.length === 0) return null;
+        const key = getBaselineKey(meta);
+
+        if (baselineMemory[key]) return baselineMemory[key];
+
+        try {
+            const stored = sessionStorage.getItem(key);
+            if (stored) {
+                const parsed = JSON.parse(stored);
+                if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0) {
+                    baselineMemory[key] = parsed;
+                    return parsed;
+                }
+            }
+        } catch(e) {}
+
+        const dutyCommentEl = findDutyCommentArea(false);
+        const snap = {
+            capturedAt: Date.now(),
+            timeStart: stats.timeStart,
+            timeEnd: stats.timeEnd,
+            workMins: stats.workMins,
+            dangerMins: stats.dangerMins,
+            items: stats.items,
+            comment: (dutyCommentEl?.value || '').trim()
+        };
+        baselineMemory[key] = snap;
+        try { sessionStorage.setItem(key, JSON.stringify(snap)); } catch(e) {}
+        return snap;
+    };
+
+    const buildHarmoBridgeSnapshot = () => {
+        const meta = extractDutyMetadata();
+        const activities = parseAllActivities();
+        const stats = computeActivitiesStats(activities);
+        const baseline = getOrInitBaseline(meta, stats);
+
+        const changes = [];
+        let overtimeMins = 0;
+        let addedCount = 0;
+        let removedCount = 0;
+        let modifiedCount = 0;
+
+        if (baseline && stats.items.length > 0) {
+            const deltaWork = stats.workMins - baseline.workMins;
+            if (deltaWork > 0 && deltaWork < 12 * 60) {
+                overtimeMins = deltaWork;
+            }
+
+            if (baseline.timeStart && stats.timeStart && stats.timeStart !== baseline.timeStart) {
+                changes.push(`Zmiana startu: ${baseline.timeStart} → ${stats.timeStart}`);
+            }
+            if (baseline.timeEnd && stats.timeEnd && stats.timeEnd !== baseline.timeEnd) {
+                const suffix = deltaWork > 0 ? ` (+${deltaWork} min)` : (deltaWork < 0 ? ` (${deltaWork} min)` : '');
+                changes.push(`Zmiana końca: ${baseline.timeEnd} → ${stats.timeEnd}${suffix}`);
+            }
+
+            // Multiset diff do wykrycia dodanych / usuniętych czynności ("zmiany dodatkowe")
+            const sigOf = (it) => `${it.name}|${it.start}|${it.end}`;
+            const baseCounts = new Map();
+            baseline.items.forEach(it => {
+                const k = sigOf(it);
+                baseCounts.set(k, (baseCounts.get(k) || 0) + 1);
+            });
+            const currCounts = new Map();
+            stats.items.forEach(it => {
+                const k = sigOf(it);
+                currCounts.set(k, (currCounts.get(k) || 0) + 1);
+            });
+
+            const addedItems = [];
+            const removedItems = [];
+            const tempBase = new Map(baseCounts);
+            stats.items.forEach(it => {
+                const k = sigOf(it);
+                const left = tempBase.get(k) || 0;
+                if (left > 0) {
+                    tempBase.set(k, left - 1);
+                } else {
+                    addedItems.push(it);
+                }
+            });
+            const tempCurr = new Map(currCounts);
+            baseline.items.forEach(it => {
+                const k = sigOf(it);
+                const left = tempCurr.get(k) || 0;
+                if (left > 0) {
+                    tempCurr.set(k, left - 1);
+                } else {
+                    removedItems.push(it);
+                }
+            });
+
+            const countDiff = stats.items.length - baseline.items.length;
+            if (countDiff > 0) {
+                addedCount = countDiff;
+                // Nowo dodane czynności (ostatnie / niedopasowane w bazie)
+                const trulyAdded = addedItems.slice(0, Math.min(addedItems.length, 6));
+                trulyAdded.forEach(it => {
+                    changes.push(`Dodano: ${it.name} (${it.start}–${it.end})`);
+                });
+            } else if (countDiff < 0) {
+                removedCount = Math.abs(countDiff);
+                const trulyRemoved = removedItems.slice(0, Math.min(removedItems.length, 4));
+                trulyRemoved.forEach(it => {
+                    changes.push(`Usunięto: ${it.name} (${it.start}–${it.end})`);
+                });
+            } else if (addedItems.length > 0) {
+                // Tyle samo wierszy, ale zmienione godziny lub typ czynności
+                modifiedCount = addedItems.length;
+                changes.push(`Zmieniono godziny/typ w ${modifiedCount} czynnościach`);
+            }
+        }
+
+        const componentComments = collectComponentComments();
+        componentComments.forEach(cc => changes.push(`Uwaga (${cc})`));
+
+        // Komentarz służby + oczekujące opóźnienia
+        const dutyCommentEl = findDutyCommentArea(false);
+        const liveComment = (dutyCommentEl?.value || '').trim();
+        const noteLines = [];
+        if (liveComment) noteLines.push(liveComment);
+        pendingDelays.forEach(d => {
+            if (d && !liveComment.includes(d)) noteLines.push(d);
+        });
+        const draftNr = document.getElementById('cn-del-nr')?.value?.trim() || '';
+        if (draftNr) {
+            const draftTxt = getCurrentDelayDraft();
+            if (draftTxt && !liveComment.includes(draftTxt) && !pendingDelays.includes(draftTxt)) {
+                noteLines.push(draftTxt);
+            }
+        }
+        const notes = noteLines.join('\n').trim();
+        const hasCommentChange = Boolean(notes && (!baseline || notes !== baseline.comment));
+
+        const hasChanges = Boolean(
+            overtimeMins > 0 ||
+            addedCount > 0 ||
+            removedCount > 0 ||
+            modifiedCount > 0 ||
+            componentComments.length > 0 ||
+            hasCommentChange
+        );
+
+        return {
+            meta,
+            stats,
+            overtimeMins,
+            addedCount,
+            removedCount,
+            modifiedCount,
+            componentComments,
+            notes,
+            changes,
+            hasChanges,
+            ready: Boolean(meta.date && (stats.items.length > 0 || meta.shiftCode))
+        };
+    };
+
+    // --- 7B. AUTOMATYCZNE WYKRYWANIE HARMONOGRAMU MIESIĄCA (PLAN SŁUŻBY / PLAN / KARTY PRACY) ---
+    const scannedCalendarMonths = {};
+    const promptedCalendarMonths = new Set();
+    let selectedHarmoMonthKey = '';
+    let activeHarmoMode = 'duty'; // 'duty' | 'calendar'
+
+    const getSyncedMonthsMap = () => {
+        try {
+            const raw = localStorage.getItem(HARMO_SYNCED_MONTHS_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') return parsed;
+            }
+        } catch(e) {}
+        return {};
+    };
+
+    const markMonthSyncedInStorage = (monthKey, fingerprint) => {
+        try {
+            const map = getSyncedMonthsMap();
+            map[monthKey] = fingerprint;
+            localStorage.setItem(HARMO_SYNCED_MONTHS_KEY, JSON.stringify(map));
+        } catch(e) {}
+    };
+
+    const computeMonthFingerprint = (events) => {
+        return events
+            .map(ev => `${ev.d}|${ev.s}|${ev.st || ''}|${ev.et || ''}|${ev.n ? 1 : 0}`)
+            .sort()
+            .join(';');
+    };
+
+    const isCalendarViewPath = () => {
+        const p = (window.location.pathname || '').toLowerCase();
+        if (p.includes('/detail/') || p.includes('/duty-detail/')) return false;
+        return p.includes('/duties') || p.includes('/long-term-duties') || p.includes('/actual-duty');
+    };
+
+    const getPlanTimesMap = () => {
+        try {
+            const raw = localStorage.getItem(HARMO_PLAN_TIMES_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') return parsed;
+            }
+        } catch(e) {}
+        return {};
+    };
+
+    const savePlanTimesMap = (map) => {
+        try {
+            // Ogranicz rozmiar pamięci podręcznej do ostatnich ~150 dni
+            const keys = Object.keys(map).sort();
+            if (keys.length > 150) {
+                keys.slice(0, keys.length - 150).forEach(k => delete map[k]);
+            }
+            localStorage.setItem(HARMO_PLAN_TIMES_KEY, JSON.stringify(map));
+        } catch(e) {}
+    };
+
+    const calcPlanShiftOvertime = (pSt, pEt, aSt, aEt) => {
+        if (!pSt || !pEt || !aSt || !aEt) return 0;
+        const pS = timeToMin(pSt);
+        const pE = timeToMin(pEt);
+        const aS = timeToMin(aSt);
+        const aE = timeToMin(aEt);
+        const plannedDur = pE >= pS ? (pE - pS) : (pE + 1440 - pS);
+        const actualDur = aE >= aS ? (aE - aS) : (aE + 1440 - aS);
+        const diff = actualDur - plannedDur;
+        return (diff > 0 && diff < 720) ? diff : 0;
+    };
+
+    const extractDutyTemplateFromDetail = () => {
+        const docs = getAllDocuments();
+        const meta = extractDutyMetadata();
+        let rows = [];
+        let depo = '';
+
+        for (const doc of docs) {
+            const found = Array.from(doc.querySelectorAll('[data-cy="allocation-detail-row-frame-container"]'))
+                .filter(el => !el.closest('#cn-box, #userscripts-cn-float-btn'));
+            if (found.length > 0) {
+                rows = found;
+                const labeled = doc.querySelectorAll('[data-cy="ivu-labeled-text-container"]');
+                for (const cont of labeled) {
+                    if (cont.closest('[data-cy="allocation-detail-row-frame-container"], #cn-box, #userscripts-cn-float-btn')) continue;
+                    const l = (cont.querySelector('[data-cy="ivu-labeled-text-label"]')?.textContent || '').trim().toLowerCase();
+                    const v = (cont.querySelector('[data-cy="ivu-labeled-text-value"]')?.textContent || '').trim();
+                    if (!depo && (l === 'depo' || l === 'zakład' || l === 'miejsce rozpoczęcia')) {
+                        depo = v;
+                    }
+                }
+                break;
+            }
+        }
+
+        if (rows.length === 0 || !meta.shiftCode) return null;
+
+        const parsedRows = rows.map(row => {
+            const typeTxt = (row.querySelector('[data-cy="allocation-detail-row-frame-values-display-type"]')?.textContent || '').trim();
+            const locTxt = (row.querySelector('[data-cy="allocation-detail-row-frame-values-locations"]')?.textContent || '').trim();
+            const startM = (row.querySelector('[data-cy="allocation-detail-row-frame-start-time"]')?.textContent || '').match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+            const endM = (row.querySelector('[data-cy="allocation-detail-row-frame-end-time"]')?.textContent || '').match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+
+            let trainNr = '';
+            let vehicleType = '';
+            row.querySelectorAll('[data-cy="ivu-labeled-text-container"]').forEach(c => {
+                const l = (c.querySelector('[data-cy="ivu-labeled-text-label"]')?.textContent || '').trim().toLowerCase();
+                const v = (c.querySelector('[data-cy="ivu-labeled-text-value"]')?.textContent || '').trim();
+                if (l === 'przejazd' || l.includes('numer pociągu')) trainNr = v;
+                if (l === 'typ pojazdu' || l.includes('pojazd')) vehicleType = v;
+            });
+
+            // Fallback dla numeru pociągu w nawiasie np. "PAS (99454ŁK, IC Pasażer)"
+            if (!trainNr) {
+                const parenMatch = typeTxt.match(/\(([0-9]{3,6}[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]*)/);
+                if (parenMatch) trainNr = parenMatch[1];
+            }
+
+            const locParts = locTxt.split(/\s*(?:→|->|—|–)\s*/).map(s => s.trim()).filter(Boolean);
+            return {
+                typeTxt,
+                typeLower: typeTxt.toLowerCase(),
+                start: startM ? startM[0] : '',
+                end: endM ? endM[0] : '',
+                trainNr,
+                vehicleType,
+                od_stacji: locParts[0] || '',
+                do_stacji: locParts[1] || locParts[0] || ''
+            };
+        });
+
+        const isObjRow = (r) => Boolean(r && (r.typeLower.includes('objęcie') || r.typeLower.includes('przyjęcie') || r.typeLower.startsWith('obj ')));
+        const isPrzRow = (r) => Boolean(r && (r.typeLower.includes('przekazanie') || r.typeLower.includes('zdanie') || r.typeLower.startsWith('prz ')));
+        const isPrhRow = (r) => Boolean(r && (r.typeLower.includes('próba hamulca') || r.typeLower.includes('proba hamulca')));
+
+        const pociagi = [];
+        const vehicleSet = new Set();
+
+        parsedRows.forEach((r, idx) => {
+            const isWorkTrain = r.typeLower.includes('praca na pociągu') || r.typeLower.startsWith('opc');
+            const isPassenger = r.typeLower.includes('pasażer') || r.typeLower.startsWith('pas ');
+            const isBoost = r.typeLower.includes('wzmocnienie');
+            if (!isWorkTrain && !isPassenger && !isBoost && !r.trainNr) return;
+
+            let typ = 'PNP';
+            if (isBoost) typ = 'W';
+            else if (isPassenger) typ = 'L';
+
+            const prev1 = parsedRows[idx - 1];
+            const prev2 = parsedRows[idx - 2];
+            const next1 = parsedRows[idx + 1];
+            const next2 = parsedRows[idx + 2];
+
+            const ppoc = isObjRow(prev1) || (isPrhRow(prev1) && isObjRow(prev2));
+            const zpoc = isPrzRow(next1) || (isPrhRow(next1) && isPrzRow(next2));
+            const prh = isPrhRow(prev1) || isPrhRow(next1);
+
+            if (r.vehicleType) vehicleSet.add(r.vehicleType);
+
+            pociagi.push({
+                nr: r.trainNr,
+                typ,
+                od_stacji: r.od_stacji,
+                do_stacji: r.do_stacji,
+                ppoc,
+                zpoc,
+                prh,
+                dok: false
+            });
+        });
+
+        const firstTimed = parsedRows.find(r => r.start);
+        const lastTimed = [...parsedRows].reverse().find(r => r.end);
+        const uwagi = vehicleSet.size > 0 ? `Tabor wg IVU: ${Array.from(vehicleSet).join(', ')}` : '';
+
+        return {
+            v: 1,
+            nazwa: meta.shiftCode,
+            date: meta.date,
+            miejsce: depo,
+            timeStart: firstTimed ? firstTimed.start : '',
+            timeEnd: lastTimed ? lastTimed.end : '',
+            uwagi,
+            pociagi,
+            source: `ivu-cn-${CURRENT_VERSION}`
+        };
+    };
+
+    const openDutyTemplateInHarmoEditor = () => {
+        const tpl = extractDutyTemplateFromDetail();
+        if (!tpl) {
+            alert('Otwórz szczegóły służby w Planie służby (/mbweb/duty-detail/...), aby wyeksportować szablon służby do Edytora HARMO.');
+            return;
+        }
+        const encoded = encodeHarmoPayload(tpl);
+        window.open(`${HARMO_EDITOR_URL}#ivu-duty-template=${encoded}`, '_blank', 'noopener');
+    };
+
+    const scanCalendarMonthsFromDOM = () => {
+        const docs = getAllDocuments();
+        const path = (window.location.pathname || '').toLowerCase();
+        // Plan służby (/mbweb/duties) i Plan (/mbweb/long-term-duties) zawierają pełny grafik (służby + wolne DWŚ/DW5/DWS)
+        const sourcePriority = path.includes('/duties') && !path.includes('/long-term-duties')
+            ? 3
+            : (path.includes('/long-term-duties') ? 2 : 1);
+        const planTimesMap = getPlanTimesMap();
+        let planTimesDirty = false;
+
+        for (const doc of docs) {
+            const monthNodes = doc.querySelectorAll('portal-emp-schedule-ui-calendar-month');
+            if (monthNodes.length === 0) continue;
+
+            monthNodes.forEach(monthNode => {
+                const headerEl = monthNode.querySelector('[data-cy="calendar-month-header"]');
+                const scrollTarget = headerEl?.getAttribute('data-scrolltargetdate') || '';
+                let monthKey = '';
+                const targetMatch = scrollTarget.match(/(\d{4})-(\d{2})/);
+                if (targetMatch) monthKey = `${targetMatch[1]}${targetMatch[2]}`;
+
+                const dayNodes = monthNode.querySelectorAll('[data-cy]');
+                const events = [];
+
+                dayNodes.forEach(dayNode => {
+                    const cyVal = dayNode.getAttribute('data-cy') || '';
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(cyVal)) return;
+                    if (!monthKey) monthKey = cyVal.replace(/-/g, '').substring(0, 6);
+
+                    const eventTiles = dayNode.querySelectorAll('[data-cy="calendar-month-day-event"]');
+                    eventTiles.forEach(tile => {
+                        const titleEl = tile.querySelector('[data-cy="calendar-month-day-event-title"]');
+                        const title = (titleEl?.textContent || '').trim();
+                        if (!title) return;
+
+                        const startTimeEl = tile.querySelector('[data-cy="calendar-month-day-event-start-time"]');
+                        const endTimeEl = tile.querySelector('[data-cy="calendar-month-day-event-end-time"]');
+                        const compactTimeEl = tile.querySelector('[data-cy="calendar-month-day-event-compact-time"]');
+
+                        let st = '';
+                        let et = '';
+                        let nextDay = false;
+
+                        if (startTimeEl && endTimeEl) {
+                            const sRaw = (startTimeEl.textContent || '').trim();
+                            const eRaw = (endTimeEl.textContent || '').trim();
+                            const sM = sRaw.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                            const eM = eRaw.match(/\b([01]?\d|2[0-9]):[0-5]\d\b/);
+                            if (sM) st = sM[0];
+                            if (eM) et = eM[0];
+                            if (eRaw.includes('+')) nextDay = true;
+                        } else if (compactTimeEl) {
+                            const cRaw = (compactTimeEl.textContent || '').trim();
+                            const cM = cRaw.match(/([01]?\d|2[0-9]):([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-9]):([0-5]\d)/);
+                            if (cM) {
+                                st = `${cM[1]}:${cM[2]}`;
+                                et = `${cM[3]}:${cM[4]}`;
+                                if (cRaw.includes('+')) nextDay = true;
+                            }
+                        }
+
+                        if (st && /^\d:\d{2}$/.test(st)) st = '0' + st;
+                        if (et && /^\d:\d{2}$/.test(et)) et = '0' + et;
+                        if (st && et && !nextDay && timeToMin(et) < timeToMin(st)) {
+                            nextDay = true;
+                        }
+
+                        const item = { d: cyVal, s: title };
+                        if (st && et) {
+                            item.st = st;
+                            item.et = et;
+                            if (nextDay) item.n = 1;
+
+                            // Automatyczne wykrywanie nadgodzin wynikających z przesunięcia godziny zakończenia na Planie służby
+                            const normCode = title.toUpperCase().trim();
+                            const savedPlan = planTimesMap[cyVal];
+                            if (!savedPlan || savedPlan.s !== normCode) {
+                                planTimesMap[cyVal] = { s: normCode, st, et };
+                                planTimesDirty = true;
+                            } else {
+                                const detectedOt = calcPlanShiftOvertime(savedPlan.st, savedPlan.et, st, et);
+                                if (detectedOt > 0) {
+                                    item.ot = detectedOt;
+                                    item.pSt = savedPlan.st;
+                                    item.pEt = savedPlan.et;
+                                }
+                            }
+                        }
+                        events.push(item);
+                    });
+                });
+
+                if (!monthKey || events.length === 0) return;
+
+                const label = (headerEl?.textContent || '').trim() || `${monthKey.substring(4, 6)}/${monthKey.substring(0, 4)}`;
+                const prev = scannedCalendarMonths[monthKey];
+                // Nie nadpisuj bogatszego widoku Plan służby (ze wszystkimi wolnymi) uboższym widokiem Kart pracy
+                if (prev && prev.sourcePriority > sourcePriority && prev.events.length > events.length) {
+                    return;
+                }
+
+                const shiftCount = events.filter(ev => Boolean(ev.st && ev.et)).length;
+                const offCount = events.length - shiftCount;
+                const overtimeEvents = events.filter(ev => Number(ev.ot) > 0);
+                const totalDetectedOtMins = overtimeEvents.reduce((acc, ev) => acc + Number(ev.ot || 0), 0);
+                const fingerprint = computeMonthFingerprint(events);
+
+                scannedCalendarMonths[monthKey] = {
+                    monthKey,
+                    label,
+                    events,
+                    shiftCount,
+                    offCount,
+                    overtimeEvents,
+                    totalDetectedOtMins,
+                    fingerprint,
+                    sourcePriority
+                };
+            });
+        }
+
+        if (planTimesDirty) {
+            savePlanTimesMap(planTimesMap);
+        }
+
+        const syncedMap = getSyncedMonthsMap();
+        const now = new Date();
+        const currentMonthKey = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+        const list = Object.values(scannedCalendarMonths)
+            .map(m => {
+                const prevFp = syncedMap[m.monthKey];
+                const status = !prevFp ? 'new' : (prevFp !== m.fingerprint ? 'changed' : 'synced');
+                return {
+                    ...m,
+                    status,
+                    isCurrentOrFuture: m.monthKey >= currentMonthKey
+                };
+            })
+            .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+
+        // Wybierz domyślnie najnowszy nowy/zmieniony bieżący lub przyszły miesiąc (np. nowy rozkład na kolejny miesiąc!)
+        const suggested =
+            list.find(m => m.isCurrentOrFuture && m.status !== 'synced' && m.events.length >= 3) ||
+            list.find(m => m.status !== 'synced' && m.events.length >= 3) ||
+            list.find(m => m.isCurrentOrFuture) ||
+            list[0] ||
+            null;
+
+        return { list, suggested, currentMonthKey };
+    };
+
+    const openScheduleInHarmo = (monthKeyOverride) => {
+        const cal = scanCalendarMonthsFromDOM();
+        const key = monthKeyOverride || selectedHarmoMonthKey || cal.suggested?.monthKey;
+        const monthObj = cal.list.find(m => m.monthKey === key) || cal.suggested;
+
+        if (!monthObj || monthObj.events.length === 0) {
+            alert('Nie wykryto jeszcze harmonogramu w kalendarzu IVU. Przewiń kalendarz Planu służby na wybrany miesiąc i spróbuj ponownie.');
+            return;
+        }
+
+        const payload = {
+            v: 1,
+            monthKey: monthObj.monthKey,
+            label: monthObj.label,
+            events: monthObj.events,
+            source: `ivu-cn-${CURRENT_VERSION}`
+        };
+
+        markMonthSyncedInStorage(monthObj.monthKey, monthObj.fingerprint);
+        const encoded = encodeHarmoPayload(payload);
+        const targetUrl = `${HARMO_BASE_URL}#ivu-schedule=${encoded}`;
+        window.open(targetUrl, '_blank', 'noopener');
+        setTimeout(refreshHarmoBridgeUI, 300);
+    };
+
+    const showHarmoNewMonthToast = (monthObj) => {
+        const hasOt = monthObj.totalDetectedOtMins > 0;
+        const statusTitle = hasOt
+            ? `⏱ Wykryto nadgodziny w Planie (${monthObj.label}): +${monthObj.totalDetectedOtMins} min`
+            : (monthObj.status === 'changed'
+                ? `🔄 Zmiany w harmonogramie: ${monthObj.label}`
+                : `📅 Nowy harmonogram: ${monthObj.label}`);
+        const detailLine = hasOt
+            ? `Przesunięte godziny zakończenia w ${monthObj.overtimeEvents.length} służb. — zaktualizować HARMO?`
+            : `Wykryto ${monthObj.events.length} wpisów (${monthObj.shiftCount} służb, ${monthObj.offCount} wolnych) — zassać do HARMO?`;
+        harmoToast.innerHTML = `
+            <div class="cn-harmo-toast-row">
+                <div class="cn-harmo-toast-text">
+                    <b>${escapeHarmoHtml(statusTitle)}</b><br>
+                    ${escapeHarmoHtml(detailLine)}
+                </div>
+            </div>
+            <div class="cn-harmo-toast-actions">
+                <button type="button" class="cn-harmo-toast-btn primary" id="cn-harmo-toast-go">📅 Wyślij do HARMO</button>
+                <button type="button" class="cn-harmo-toast-btn close" id="cn-harmo-toast-close">Później</button>
+            </div>
+        `;
+        harmoToast.classList.add('open');
+
+        const goBtn = document.getElementById('cn-harmo-toast-go');
+        const closeToastBtn = document.getElementById('cn-harmo-toast-close');
+        if (goBtn) goBtn.onclick = () => { harmoToast.classList.remove('open'); openScheduleInHarmo(monthObj.monthKey); };
+        if (closeToastBtn) closeToastBtn.onclick = () => harmoToast.classList.remove('open');
+
+        if (harmoToastTimer) clearTimeout(harmoToastTimer);
+        harmoToastTimer = setTimeout(() => harmoToast.classList.remove('open'), 15000);
+    };
+
+    const openInHarmo = () => {
+        if (activeHarmoMode === 'calendar') {
+            openScheduleInHarmo();
+            return;
+        }
+        const snap = buildHarmoBridgeSnapshot();
+        if (!snap.ready) {
+            alert('Nie wykryto jeszcze daty ani czynności służby. Otwórz wykaz pracy (Karty pracy lub Szczegóły służby) i spróbuj ponownie.');
+            return;
+        }
+
+        const payload = {
+            v: 1,
+            date: snap.meta.date,
+            shiftCode: snap.meta.shiftCode,
+            timeStart: snap.stats.timeStart,
+            timeEnd: snap.stats.timeEnd,
+            dangerMins: snap.stats.dangerMins,
+            overtimeMins: snap.overtimeMins,
+            notes: snap.notes,
+            changes: snap.changes,
+            source: `ivu-cn-${CURRENT_VERSION}`
+        };
+
+        const encoded = encodeHarmoPayload(payload);
+        const targetUrl = `${HARMO_BASE_URL}#ivu-import=${encoded}`;
+        window.open(targetUrl, '_blank', 'noopener');
+    };
+
+    const refreshHarmoBridgeUI = () => {
+        const snap = buildHarmoBridgeSnapshot();
+        const onCalendar = isCalendarViewPath();
+        const cal = onCalendar ? scanCalendarMonthsFromDOM() : { list: [], suggested: null };
+
+        // Tryb kalendarza (Plan służby / Plan / Karty pracy) vs tryb szczegółów pojedynczej służby
+        activeHarmoMode = (!snap.ready && cal.list.length > 0) ? 'calendar' : 'duty';
+
+        // 1. Odznaka (badge) na pływającym przycisku FAB
+        const badgeEl = document.getElementById('cn-float-badge');
+        if (badgeEl) {
+            badgeEl.classList.remove('visible', 'has-ot');
+            if (activeHarmoMode === 'calendar' && cal.suggested && cal.suggested.status !== 'synced') {
+                const shortM = `${cal.suggested.monthKey.substring(4, 6)}/${cal.suggested.monthKey.substring(2, 4)}`;
+                badgeEl.textContent = cal.suggested.totalDetectedOtMins > 0
+                    ? `⏱ +${cal.suggested.totalDetectedOtMins}m`
+                    : (cal.suggested.status === 'new' ? `📅 ${shortM}` : `🔄 ${shortM}`);
+                badgeEl.classList.add('visible', 'has-ot');
+            } else if (snap.ready && snap.overtimeMins > 0) {
+                badgeEl.textContent = `+${snap.overtimeMins}m`;
+                badgeEl.classList.add('visible', 'has-ot');
+            } else if (snap.ready && snap.addedCount > 0) {
+                badgeEl.textContent = `+${snap.addedCount}`;
+                badgeEl.classList.add('visible');
+            } else if (snap.ready && snap.hasChanges) {
+                badgeEl.textContent = 'HARMO';
+                badgeEl.classList.add('visible');
+            }
+        }
+
+        // Automatyczny, jednorazowy na sesję toast na Planie służby, gdy wykryto nowy / zmieniony bieżący lub przyszły miesiąc
+        if (
+            activeHarmoMode === 'calendar' &&
+            cal.suggested &&
+            cal.suggested.isCurrentOrFuture &&
+            cal.suggested.status !== 'synced' &&
+            cal.suggested.sourcePriority >= 2 &&
+            cal.suggested.events.length >= 5
+        ) {
+            const promptKey = `${cal.suggested.monthKey}:${cal.suggested.fingerprint}`;
+            if (!promptedCalendarMonths.has(promptKey)) {
+                promptedCalendarMonths.add(promptKey);
+                showHarmoNewMonthToast(cal.suggested);
+            }
+        }
+
+        // 2. Karta Mostu HARMO w głównym panelu
+        const metaEl = document.getElementById('cn-harmo-meta');
+        const monthRowEl = document.getElementById('cn-harmo-month-row');
+        const monthSelectEl = document.getElementById('cn-harmo-month-select');
+        const pillsEl = document.getElementById('cn-harmo-pills');
+        const changesEl = document.getElementById('cn-harmo-changes');
+        const statusEl = document.getElementById('cn-harmo-status');
+        const sendBtn = document.getElementById('cn-btn-harmo-send');
+
+        if (!metaEl || !pillsEl || !changesEl || !sendBtn) return;
+
+        if (activeHarmoMode === 'calendar' && cal.list.length > 0) {
+            if (!selectedHarmoMonthKey || !cal.list.some(m => m.monthKey === selectedHarmoMonthKey)) {
+                selectedHarmoMonthKey = cal.suggested ? cal.suggested.monthKey : cal.list[0].monthKey;
+            }
+            const activeMonth = cal.list.find(m => m.monthKey === selectedHarmoMonthKey) || cal.list[0];
+
+            if (monthRowEl && monthSelectEl) {
+                monthRowEl.style.display = 'block';
+                const optsHtml = cal.list.map(m => {
+                    const tag = m.status === 'new' ? ' — NOWY' : (m.status === 'changed' ? ' — ZMIANA' : ' — zsynchronizowano');
+                    return `<option value="${escapeHarmoHtml(m.monthKey)}"${m.monthKey === activeMonth.monthKey ? ' selected' : ''}>${escapeHarmoHtml(m.label)} (${m.events.length} wpisów)${tag}</option>`;
+                }).join('');
+                if (monthSelectEl.innerHTML !== optsHtml) {
+                    monthSelectEl.innerHTML = optsHtml;
+                }
+                monthSelectEl.value = activeMonth.monthKey;
+            }
+
+            sendBtn.disabled = false;
+            sendBtn.textContent = `📅 Wyślij harmonogram (${activeMonth.label}) do HARMO`;
+            metaEl.textContent = `Kalendarz IVU • Wykryto ${cal.list.length} mies. (przewiń kalendarz, aby zeskanować kolejne)`;
+            if (statusEl) {
+                if (activeMonth.status === 'new') {
+                    statusEl.textContent = '● Nowy miesiąc!';
+                    statusEl.style.color = '#15803d';
+                } else if (activeMonth.status === 'changed') {
+                    statusEl.textContent = '● Zmiany w planie!';
+                    statusEl.style.color = '#d97706';
+                } else {
+                    statusEl.textContent = 'Zsynchronizowano';
+                    statusEl.style.color = '#1d4ed8';
+                }
+            }
+
+            const pills = [
+                `<span class="cn-harmo-pill added">🚂 Służby: ${activeMonth.shiftCount}</span>`,
+                `<span class="cn-harmo-pill">🛌 Wolne/inne: ${activeMonth.offCount}</span>`
+            ];
+            if (activeMonth.totalDetectedOtMins > 0) {
+                pills.push(`<span class="cn-harmo-pill ot">⏱ Nadgodziny z opóźnień: +${activeMonth.totalDetectedOtMins}m (${activeMonth.overtimeEvents.length})</span>`);
+            }
+            if (activeMonth.status === 'new') {
+                pills.push('<span class="cn-harmo-pill ot">✨ Nowy miesiąc do pobrania</span>');
+            } else if (activeMonth.status === 'changed') {
+                pills.push('<span class="cn-harmo-pill danger">🔄 Wykryto zmiany od ostatniej wysyłki</span>');
+            }
+            pillsEl.innerHTML = pills.join('');
+            if (activeMonth.overtimeEvents && activeMonth.overtimeEvents.length > 0) {
+                changesEl.innerHTML = activeMonth.overtimeEvents
+                    .slice(0, 5)
+                    .map(ev => `<li>${escapeHarmoHtml(ev.d.slice(8, 10) + '.' + ev.d.slice(5, 7))} ${escapeHarmoHtml(ev.s)}: ${escapeHarmoHtml(ev.pEt || '')} → ${escapeHarmoHtml(ev.et || '')} (+${ev.ot} min)</li>`)
+                    .join('');
+                changesEl.style.display = 'block';
+            } else {
+                changesEl.style.display = 'none';
+                changesEl.innerHTML = '';
+            }
+            const tplBtnCal = document.getElementById('cn-btn-harmo-template');
+            if (tplBtnCal) tplBtnCal.style.display = 'none';
+            return;
+        }
+
+        if (monthRowEl) monthRowEl.style.display = 'none';
+        sendBtn.textContent = '🚀 Wyślij zmiany do HARMO';
+
+        // Przycisk eksportu szablonu służby do Edytora Służb HARMO (dostępny na widoku /mbweb/duty-detail/*)
+        const tplBtn = document.getElementById('cn-btn-harmo-template');
+        if (tplBtn) {
+            const tpl = extractDutyTemplateFromDetail();
+            if (tpl && tpl.pociagi.length > 0) {
+                tplBtn.style.display = 'block';
+                tplBtn.textContent = `🛠️ Szablon ${tpl.nazwa} → Edytor HARMO (${tpl.pociagi.length} poc.)`;
+            } else {
+                tplBtn.style.display = 'none';
+            }
+        }
+
+        if (!snap.ready) {
+            metaEl.textContent = 'Otwórz Plan służby (harmonogram miesiąca) lub kartę pracy, aby automatycznie wykryć dane dla HARMO.';
+            pillsEl.innerHTML = '';
+            changesEl.style.display = 'none';
+            changesEl.innerHTML = '';
+            if (statusEl) {
+                statusEl.textContent = 'Oczekiwanie';
+                statusEl.style.color = '#1d4ed8';
+            }
+            sendBtn.disabled = true;
+            return;
+        }
+
+        sendBtn.disabled = false;
+        const plDate = snap.meta.date.split('-').reverse().join('.');
+        const timeRange = (snap.stats.timeStart && snap.stats.timeEnd) ? `${snap.stats.timeStart}–${snap.stats.timeEnd}` : 'brak godz.';
+        metaEl.textContent = `${snap.meta.shiftCode || 'Służba'} • ${plDate} • ${timeRange}`;
+        if (statusEl) {
+            statusEl.textContent = snap.hasChanges ? '● Wykryto zmiany!' : 'Gotowe do wysyłki';
+            statusEl.style.color = snap.hasChanges ? '#15803d' : '#1d4ed8';
+        }
+
+        const pills = [];
+        if (snap.stats.dangerMins > 0) {
+            pills.push(`<span class="cn-harmo-pill danger">⚠ Niebezp.: ${snap.stats.dangerMins}m</span>`);
+        }
+        if (snap.overtimeMins > 0) {
+            pills.push(`<span class="cn-harmo-pill ot">⏱ Nadgodziny: +${snap.overtimeMins}m</span>`);
+        }
+        if (snap.addedCount > 0) {
+            pills.push(`<span class="cn-harmo-pill added">➕ Dodatkowe: +${snap.addedCount}</span>`);
+        }
+        if (snap.removedCount > 0) {
+            pills.push(`<span class="cn-harmo-pill">➖ Usunięte: ${snap.removedCount}</span>`);
+        }
+        if (snap.modifiedCount > 0) {
+            pills.push(`<span class="cn-harmo-pill">✏️ Zmieniono: ${snap.modifiedCount}</span>`);
+        }
+        if (snap.notes) {
+            pills.push(`<span class="cn-harmo-pill">💬 Komentarz / opóźnienia</span>`);
+        }
+        pillsEl.innerHTML = pills.join('');
+
+        if (snap.changes.length > 0) {
+            changesEl.innerHTML = snap.changes
+                .slice(0, 5)
+                .map(c => `<li>${escapeHarmoHtml(c)}</li>`)
+                .join('');
+            changesEl.style.display = 'block';
+        } else {
+            changesEl.style.display = 'none';
+            changesEl.innerHTML = '';
+        }
+    };
+
+    // Nieblokujący toast proponujący synchronizację z HARMO po kliknięciu wysyłki w IVU
+    const harmoToast = document.createElement('div');
+    harmoToast.id = 'cn-harmo-toast';
+    harmoToast.setAttribute('role', 'status');
+    harmoToast.setAttribute('aria-live', 'polite');
+    document.body.appendChild(harmoToast);
+    let harmoToastTimer = null;
+
+    const showHarmoSyncToast = (snap) => {
+        const parts = [];
+        if (snap.overtimeMins > 0) parts.push(`+${snap.overtimeMins} min nadgodzin`);
+        if (snap.stats.dangerMins > 0) parts.push(`${snap.stats.dangerMins} min niebezp.`);
+        if (snap.addedCount > 0) parts.push(`+${snap.addedCount} dod. czynność`);
+        if (snap.modifiedCount > 0 && parts.length === 0) parts.push(`zmiany w ${snap.modifiedCount} czynnościach`);
+        const summary = parts.length > 0 ? parts.join(', ') : 'dane służby';
+
+        harmoToast.innerHTML = `
+            <div class="cn-harmo-toast-row">
+                <div class="cn-harmo-toast-text">
+                    <b>🔗 Wykryto zmiany w IVU (${escapeHarmoHtml(snap.meta.shiftCode || snap.meta.date)})</b><br>
+                    ${escapeHarmoHtml(summary)} — zsynchronizować z HARMO?
+                </div>
+            </div>
+            <div class="cn-harmo-toast-actions">
+                <button type="button" class="cn-harmo-toast-btn primary" id="cn-harmo-toast-go">🚀 Wyślij do HARMO</button>
+                <button type="button" class="cn-harmo-toast-btn close" id="cn-harmo-toast-close">Później</button>
+            </div>
+        `;
+        harmoToast.classList.add('open');
+
+        const goBtn = document.getElementById('cn-harmo-toast-go');
+        const closeToastBtn = document.getElementById('cn-harmo-toast-close');
+        if (goBtn) goBtn.onclick = () => { harmoToast.classList.remove('open'); openInHarmo(); };
+        if (closeToastBtn) closeToastBtn.onclick = () => harmoToast.classList.remove('open');
+
+        if (harmoToastTimer) clearTimeout(harmoToastTimer);
+        harmoToastTimer = setTimeout(() => harmoToast.classList.remove('open'), 15000);
+    };
+
+    const btnHarmoSend = document.getElementById('cn-btn-harmo-send');
+    if (btnHarmoSend) {
+        btnHarmoSend.onclick = openInHarmo;
+    }
+
+    const btnHarmoTemplate = document.getElementById('cn-btn-harmo-template');
+    if (btnHarmoTemplate) {
+        btnHarmoTemplate.onclick = openDutyTemplateInHarmoEditor;
+    }
+
+    const harmoMonthSelect = document.getElementById('cn-harmo-month-select');
+    if (harmoMonthSelect) {
+        harmoMonthSelect.addEventListener('change', (e) => {
+            selectedHarmoMonthKey = e.target.value;
+            refreshHarmoBridgeUI();
+        });
+    }
+
+    // Nasłuch przewijania kalendarza (virtual-scroll w IVU.pad doładowuje kolejne miesiące przy przewijaniu)
+    document.addEventListener('scroll', (e) => {
+        if (isOwnUiTarget(e.target)) return;
+        if (isCalendarViewPath()) scheduleHarmoScan();
+    }, true);
+
+    // Automatyczne śledzenie edycji użytkownika w IVU (godziny, dodawanie/usuwanie czynności, komentarze, przycisk wysyłki)
+    let harmoWatchDebounce = null;
+    const scheduleHarmoScan = () => {
+        if (harmoWatchDebounce) clearTimeout(harmoWatchDebounce);
+        harmoWatchDebounce = setTimeout(() => {
+            refreshHarmoBridgeUI();
+        }, 350);
+    };
+
+    const isOwnUiTarget = (el) => Boolean(
+        el && typeof el.closest === 'function' &&
+        el.closest('#cn-box, #cn-backdrop, #cn-modal, #cn-overlay, #cn-harmo-toast, #userscripts-cn-float-btn')
+    );
+
+    document.addEventListener('input', (e) => {
+        if (isOwnUiTarget(e.target)) return;
+        scheduleHarmoScan();
+    }, true);
+
+    document.addEventListener('change', (e) => {
+        if (isOwnUiTarget(e.target)) return;
+        scheduleHarmoScan();
+    }, true);
+
+    document.addEventListener('click', (e) => {
+        if (isOwnUiTarget(e.target)) return;
+        const target = e.target;
+        if (!target || typeof target.closest !== 'function') return;
+
+        // Kliknięcie przycisku wysyłki wykazu w IVU -> zaproponuj nieblokujący eksport do HARMO
+        if (target.closest('[data-cy="actual-duty-detail-send-button"]')) {
+            const snap = buildHarmoBridgeSnapshot();
+            if (snap.ready && (snap.hasChanges || snap.stats.dangerMins > 0)) {
+                showHarmoSyncToast(snap);
+            }
+            return;
+        }
+
+        // Dodanie / usunięcie czynności lub wybór typu w overlay Angular CDK
+        if (
+            target.closest('[data-cy="actual-duty-component-add-button"], [data-cy="actual-duty-component-delete-button"], .cdk-overlay-pane')
+        ) {
+            scheduleHarmoScan();
+        }
+    }, true);
+
+    const harmoDomObserver = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+            if (isOwnUiTarget(m.target)) continue;
+            if (m.addedNodes.length > 0 || m.removedNodes.length > 0) {
+                scheduleHarmoScan();
+                return;
+            }
+        }
+    });
+    if (document.body) {
+        harmoDomObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
+    // Pierwsze przeskanowanie po załadowaniu SPA IVU
+    setTimeout(refreshHarmoBridgeUI, 1200);
 })();

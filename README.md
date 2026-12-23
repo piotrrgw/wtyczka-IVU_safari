@@ -9,6 +9,7 @@ Profesjonalne narzędzie wspomagające pracowników w automatycznym wyliczaniu t
     * **DK Próba hamulca:** pełny czas rzeczywisty (bez limitu).
     * **DK Kierownik manewrów** / **DK Prace Manewrowe KP:** pełny czas rzeczywisty (bez limitu).
 * **Integracja:** Automatyczne wstawianie wyniku (np. `N: 25m`) do komentarza w karcie pracy.
+* **Mostek do HARMO (Brutus):** Automatyczne skanowanie i przesyłanie harmonogramu na nowy miesiąc z Planu służby (`#ivu-schedule`) oraz wykrywanie nadgodzin, dodatkowych/zmienionych czynności, minut niebezpiecznych i opóźnień w wykazie pracy (`#ivu-import`) jednym kliknięciem do aplikacji **HARMO (`harmo-ic.web.app`)**.
 * **Ciemny motyw:** Osobny, niezależny skrypt wprowadzający nowoczesny, ciemny wygląd systemów IVU, chroniący wzrok podczas pracy w nocy.
 * **Obsługiwane platformy:** Narzędzie działa na adresach `irena1.intercity.pl` oraz `portal.intercity.pl`.
 
@@ -23,7 +24,7 @@ Proces instalacji jest szybki i nie wymaga wiedzy technicznej. Przygotowaliśmy 
 ---
 
 ## 🛠️ Informacje techniczne
-* **Wersja skryptu Czas Niebezpieczny:** v3.17.1
+* **Wersja skryptu Czas Niebezpieczny:** v3.18.0
 * **Wersja skryptu Ciemny Motyw:** v1.7.1
 * **Prywatność:** Projekt działa całkowicie lokalnie w Twojej przeglądarce. Nie wykorzystuje Google Tag Manager (GTM) ani żadnych innych systemów śledzących czy analitycznych.
 
@@ -36,4 +37,4 @@ Proces instalacji jest szybki i nie wymaga wiedzy technicznej. Przygotowaliśmy 
 
 ---
 Współautorzy: Piotr M 🚂, Thundo & Gemini
-Wersja aplikacji: v3.17.1
+Wersja aplikacji: v3.18.0

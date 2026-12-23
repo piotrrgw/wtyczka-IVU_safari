@@ -49,4 +49,4 @@ Poniżej znajdziesz przewodnik krok po kroku, jak zainstalować skrypty (Czas Ni
 
 ---
 Współautorzy: Piotr M 🚂, Thundo & Gemini
-Wersja aplikacji: v3.17.1
+Wersja aplikacji: v3.18.0
