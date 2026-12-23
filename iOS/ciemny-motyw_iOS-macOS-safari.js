@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IVU.plan Dark Mode & Clear Cache
 // @namespace    https://github.com/quoid/userscripts
-// @version      1.7
+// @version      1.7.1
 // @description  Ciemny motyw dla Irena i Portal Intercity (obsługa IVU.pad Angular 21 i natywnego dark-theme) oraz czyszczenie pamięci (bez przeładowania).
 // @match        *://irena1.intercity.pl/*
 // @match        *://portal.intercity.pl/*
@@ -12,10 +12,9 @@
 // ==/UserScript==
 
 /*
- * Wersja aplikacji: v1.7
+ * Wersja aplikacji: v1.7.1
  * Updated: 2026-12-23
- * Changes: Obsługa nowego paska IVU.pad Angular 21 (mat-toolbar[data-cy="ivu-app-bar"] / ivu-app-bar-profile-button / /pad/),
- *          wykrywanie natywnego motywu body.dark-theme (bez podwójnej inwersji DarkReader) oraz odporność na nawigację SPA.
+ * Changes: Optymalizacja przycisków paska narzędzi pod wąskie ekrany mobilne (320-420px) + obsługa IVU.pad Angular 21 i natywnego dark-theme.
  * Autorzy: Piotr M 🚂, Thundo & Gemini
  */
 
@@ -89,22 +88,56 @@
         }
     }
 
+    // Responsywne style przycisków dla paska Angular Material (<mat-toolbar>) na ekranach 320-440px
+    const dmStyle = document.createElement('style');
+    dmStyle.textContent = `
+        #userscripts-darkmode-button.us-mat-btn,
+        #userscripts-clearmemory-button.us-mat-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 42px;
+            height: 42px;
+            min-width: 42px;
+            cursor: pointer;
+            color: inherit;
+            border-radius: 50%;
+            background: transparent;
+            border: none;
+            padding: 0;
+            margin: 0 2px;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        @media (max-width: 420px) {
+            #userscripts-darkmode-button.us-mat-btn,
+            #userscripts-clearmemory-button.us-mat-btn {
+                width: 36px;
+                height: 36px;
+                min-width: 36px;
+                margin: 0 1px;
+            }
+            #userscripts-darkmode-button.us-mat-btn .material-icons,
+            #userscripts-clearmemory-button.us-mat-btn .material-icons {
+                font-size: 20px;
+            }
+        }
+    `;
+    (document.head || document.documentElement).appendChild(dmStyle);
+
     // Zgodność z WCAG i EAA: dedykowane aria-label oraz spójny styl dla starego IVU i nowego Angular Material <mat-toolbar>
     const createButtonsHTML = (isMaterialToolbar) => {
-        const btnStyle = isMaterialToolbar
-            ? 'display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; color: inherit; border-radius: 50%; background: transparent; border: none; padding: 0; margin: 0 2px;'
-            : 'cursor: pointer; margin-right: 8px;';
-        const clearStyle = isMaterialToolbar
-            ? 'display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; color: inherit; border-radius: 50%; background: transparent; border: none; padding: 0; margin: 0 2px;'
-            : 'cursor: pointer;';
+        const extraClass = isMaterialToolbar ? ' us-mat-btn' : '';
+        const btnStyle = isMaterialToolbar ? '' : 'cursor: pointer; margin-right: 8px; touch-action: manipulation;';
+        const clearStyle = isMaterialToolbar ? '' : 'cursor: pointer; touch-action: manipulation;';
 
         const darkModeButtonHTML = `
-            <a id="userscripts-darkmode-button" class="ivupad-action-button ivupad-action-button--round" role="button" tabindex="0" aria-label="Przełącz ciemny motyw" title="Przełącz ciemny motyw" style="${btnStyle}">
+            <a id="userscripts-darkmode-button" class="ivupad-action-button ivupad-action-button--round${extraClass}" role="button" tabindex="0" aria-label="Przełącz ciemny motyw" title="Przełącz ciemny motyw" style="${btnStyle}">
                 <span style="display: inline-flex; align-items: center;"><i class="material-icons" aria-hidden="true">brightness_6</i></span>
             </a>`;
 
         const clearMemoryButtonHTML = `
-            <a id="userscripts-clearmemory-button" class="ivupad-action-button ivupad-action-button--round" role="button" tabindex="0" aria-label="Wyczyść pamięć podręczną" title="Wyczyść pamięć" style="${clearStyle}">
+            <a id="userscripts-clearmemory-button" class="ivupad-action-button ivupad-action-button--round${extraClass}" role="button" tabindex="0" aria-label="Wyczyść pamięć podręczną" title="Wyczyść pamięć" style="${clearStyle}">
                 <span style="display: inline-flex; align-items: center;"><i class="material-icons" aria-hidden="true">delete</i></span>
             </a>`;
 

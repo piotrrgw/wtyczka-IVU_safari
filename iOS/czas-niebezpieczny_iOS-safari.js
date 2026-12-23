@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Czas Niebezpieczny (Mobile v3.17.0)
+// @name         Czas Niebezpieczny (Mobile v3.17.1)
 // @namespace    http://tampermonkey.net/
-// @version      3.17.0
-// @description  Czytelna nakładka IVU.pad (Angular 21). Liczenie czasu niebezpiecznego, obsługa limitu 255 znaków komentarza, przesuwanie godzin (Reactive Forms) i podgląd szczegółów służby.
+// @version      3.17.1
+// @description  Czytelna nakładka IVU.pad zoptymalizowana pod ekrany mobilne (320-440px, iOS safe-area, bottom-sheet, brak auto-zoom Safari). Liczenie czasu niebezpiecznego, limit 255 znaków i przesuwanie godzin.
 // @author       Piotr M 🚂, Thundo, Gemini
 // @icon         data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚂</text></svg>
 // @match        *://irena1.intercity.pl/*
@@ -17,7 +17,7 @@
 
     if (window.top !== window.self) return;
 
-    const CURRENT_VERSION = '3.17.0';
+    const CURRENT_VERSION = '3.17.1';
     const DEFAULT_COMMENT_MAX_LENGTH = 255;
     const SCRIPT_URL = 'https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/czas-niebezpieczny_iOS-safari.js';
 
@@ -79,23 +79,25 @@
     };
     const REASONS_JSON_URL = 'https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/przyczyny.json';
 
-    // --- 2. STYLE (ZMODERNIZOWANY LAYOUT MOBILE Z PRZYCISKIEM FAB) ---
+    // --- 2. STYLE (ZMODERNIZOWANY LAYOUT MOBILE-FIRST 320-440px + BOTTOM SHEET + SAFE AREA) ---
     const style = document.createElement('style');
     style.innerHTML = `
         #userscripts-cn-float-btn {
             position: fixed !important;
-            bottom: 24px !important;
-            right: 24px !important;
-            z-index: 999999 !important;
+            bottom: calc(18px + env(safe-area-inset-bottom, 0px)) !important;
+            right: calc(16px + env(safe-area-inset-right, 0px)) !important;
+            z-index: 999990 !important;
             display: flex !important;
             align-items: center !important;
-            gap: 8px !important;
+            gap: 7px !important;
             background: linear-gradient(135deg, #004494 0%, #002b66 100%) !important;
             color: #ffffff !important;
-            padding: 12px 18px !important;
+            padding: 11px 16px !important;
+            min-height: 44px !important;
+            box-sizing: border-box !important;
             border-radius: 50px !important;
             border: 2px solid #f59e0b !important;
-            box-shadow: 0 4px 20px rgba(0, 36, 94, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3) !important;
+            box-shadow: 0 4px 18px rgba(0, 36, 94, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3) !important;
             cursor: pointer !important;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
             font-size: 14px !important;
@@ -104,6 +106,7 @@
             user-select: none !important;
             -webkit-user-select: none !important;
             -webkit-tap-highlight-color: transparent !important;
+            touch-action: manipulation !important;
             transition: transform 0.15s ease, box-shadow 0.15s ease !important;
         }
         #userscripts-cn-float-btn:active {
@@ -111,7 +114,7 @@
             box-shadow: 0 2px 10px rgba(0, 36, 94, 0.3) !important;
         }
         .cn-float-icon {
-            font-size: 20px !important;
+            font-size: 18px !important;
             line-height: 1 !important;
             display: inline-block !important;
         }
@@ -120,81 +123,325 @@
             white-space: nowrap !important;
             display: inline-block !important;
         }
-        @media (max-width: 480px) {
-            #userscripts-cn-float-btn {
-                bottom: 18px !important;
-                right: 18px !important;
-                padding: 10px 14px !important;
-                font-size: 13px !important;
-            }
+
+        #cn-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            backdrop-filter: blur(2px);
+            -webkit-backdrop-filter: blur(2px);
+            z-index: 999998;
         }
-        #cn-box { display: none; position: fixed; top: 5%; left: 5%; width: 90%; max-width: 420px; max-height: 90vh; overflow-y: auto; background: #ffffff; border-radius: 16px; border: none; box-shadow: 0 10px 40px rgba(0, 36, 94, 0.3); z-index: 1000000; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; box-sizing: border-box; }
+        #cn-backdrop.open { display: block; }
+
+        #cn-box {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: min(92vw, 440px);
+            max-height: 88vh;
+            max-height: 88dvh;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            background: #ffffff;
+            color: #0f172a;
+            border-radius: 18px;
+            border: none;
+            box-shadow: 0 12px 44px rgba(0, 36, 94, 0.35);
+            z-index: 1000000;
+            padding: 0 16px 18px 16px;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            box-sizing: border-box;
+        }
         #cn-box.open { display: block; }
-        .cn-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid #f59e0b; padding-bottom: 12px; }
-        .cn-t { font-weight: 800; font-size: 20px; color: #004494; letter-spacing: -0.5px; }
-        .cn-x { font-size: 32px; color: #94a3b8; cursor: pointer; padding: 5px; line-height: 1; transition: color 0.2s; }
-        .cn-x:active { color: #e11d48; }
 
-        .cn-b { width: 100%; padding: 14px; border: none; border-radius: 10px; color: white; font-weight: 700; cursor: pointer; text-transform: uppercase; font-size: 14px; margin-bottom: 12px; transition: transform 0.1s, filter 0.2s; }
+        .cn-sheet-handle {
+            display: none;
+            width: 38px;
+            height: 4px;
+            border-radius: 999px;
+            background: #cbd5e1;
+            margin: 8px auto 2px auto;
+        }
+        .cn-head {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            background: #ffffff;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 0 -16px 12px -16px;
+            padding: 12px 14px 10px 16px;
+            border-bottom: 2px solid #f59e0b;
+        }
+        .cn-t { font-weight: 800; font-size: 18px; color: #004494; letter-spacing: -0.4px; }
+        .cn-x {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
+            font-size: 28px;
+            color: #64748b;
+            background: #f1f5f9;
+            border-radius: 50%;
+            cursor: pointer;
+            line-height: 1;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+            transition: color 0.15s, background 0.15s;
+        }
+        .cn-x:active { color: #e11d48; background: #ffe4e6; }
+
+        .cn-action-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .cn-b {
+            width: 100%;
+            min-height: 44px;
+            padding: 11px 10px;
+            border: none;
+            border-radius: 10px;
+            color: white;
+            font-weight: 700;
+            cursor: pointer;
+            text-transform: uppercase;
+            font-size: 13px;
+            line-height: 1.2;
+            margin-bottom: 10px;
+            box-sizing: border-box;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+            transition: transform 0.1s, filter 0.2s;
+        }
+        .cn-action-row .cn-b { margin-bottom: 0; }
         .cn-b:active { transform: scale(0.98); }
-        #cn-c { background: linear-gradient(135deg, #004494, #003377); box-shadow: 0 4px 10px rgba(0, 68, 148, 0.3); }
-        #cn-btn-smart-shift { background: linear-gradient(135deg, #f59e0b, #d97706); box-shadow: 0 4px 10px rgba(245, 158, 11, 0.3); margin-top: 5px; margin-bottom: 20px; }
-        #cn-btn-insert-all { background: linear-gradient(135deg, #16a34a, #15803d); margin-top: 10px; box-shadow: 0 4px 10px rgba(22, 163, 74, 0.3); letter-spacing: 0.5px; }
+        #cn-c { background: linear-gradient(135deg, #004494, #003377); box-shadow: 0 3px 8px rgba(0, 68, 148, 0.28); }
+        #cn-btn-smart-shift { background: linear-gradient(135deg, #f59e0b, #d97706); box-shadow: 0 3px 8px rgba(245, 158, 11, 0.28); }
+        #cn-btn-insert-all { background: linear-gradient(135deg, #16a34a, #15803d); margin-top: 6px; margin-bottom: 10px; box-shadow: 0 3px 10px rgba(22, 163, 74, 0.3); letter-spacing: 0.4px; font-size: 14px; padding: 13px 12px; }
 
-        #cn-btn-add-to-list { background: #f0f9ff; color: #0284c7; border: 2px dashed #7dd3fc; text-transform: none; font-size: 14px; padding: 12px; box-shadow: none; font-weight: 600; margin-top: 5px; }
+        #cn-btn-add-to-list { background: #f0f9ff; color: #0284c7; border: 2px dashed #7dd3fc; text-transform: none; font-size: 14px; padding: 10px; box-shadow: none; font-weight: 600; margin-top: 2px; margin-bottom: 0; }
         #cn-btn-add-to-list:active { background: #e0f2fe; border-color: #38bdf8; }
 
-        .cn-stat-box { padding: 12px; border-radius: 10px; font-weight: bold; text-align: center; border: 1px solid; }
-        #cn-res-n { background: #f8fafc; border-color: #e2e8f0; color: #0f172a; font-size: 18px; margin-bottom: 10px; }
-        .cn-stat-row { display: flex; gap: 10px; margin-bottom: 20px; }
-        #cn-res-work { flex: 1; background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; font-size: 14px; }
-        #cn-res-break { flex: 1; background: #f0fdf4; border-color: #bbf7d0; color: #166534; font-size: 14px; }
+        .cn-stat-box { padding: 9px 8px; border-radius: 10px; font-weight: 700; text-align: center; border: 1px solid; box-sizing: border-box; }
+        #cn-res-n { background: #f8fafc; border-color: #e2e8f0; color: #0f172a; font-size: 16px; margin-bottom: 8px; }
+        .cn-stat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+        #cn-res-work { background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; font-size: 13px; }
+        #cn-res-break { background: #f0fdf4; border-color: #bbf7d0; color: #166534; font-size: 13px; }
 
-        #cn-update-notice { background: #f59e0b; color: #fff; padding: 10px; text-align: center; font-size: 14px; font-weight: bold; border-radius: 8px; margin-bottom: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
-        .cn-btn-outline { width: 100%; padding: 14px; border: 2px solid #004494; background: #fff; color: #004494; border-radius: 10px; font-weight: 700; cursor: pointer; font-size: 15px; text-align: center; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s; }
+        #cn-update-notice { background: #f59e0b; color: #fff; padding: 9px 10px; text-align: center; font-size: 13px; font-weight: bold; border-radius: 8px; margin-bottom: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; touch-action: manipulation; }
+        .cn-btn-outline {
+            width: 100%;
+            min-height: 44px;
+            padding: 10px 12px;
+            border: 2px solid #004494;
+            background: #fff;
+            color: #004494;
+            border-radius: 10px;
+            font-weight: 700;
+            cursor: pointer;
+            font-size: 14px;
+            text-align: center;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            box-sizing: border-box;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+            transition: all 0.2s;
+        }
         .cn-btn-outline:hover, .cn-btn-outline[aria-expanded="true"] { background: #eff6ff; }
 
-        #cn-delay-container { display: none; flex-direction: column; gap: 14px; margin-bottom: 15px; padding: 16px; background: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0; }
-        .cn-label { display: block; font-size: 12px; color: #475569; font-weight: 700; margin-bottom: 6px; }
+        #cn-delay-container { display: none; flex-direction: column; gap: 10px; margin-bottom: 10px; padding: 12px; background: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0; }
+        .cn-delay-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .cn-label { display: block; font-size: 12px; color: #475569; font-weight: 700; margin-bottom: 4px; }
 
-        .cn-input, .cn-select { width: 100%; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; font-size: 16px; background-color: #fff !important; color: #0f172a !important; transition: all 0.2s; box-shadow: inset 0 1px 2px rgba(0,0,0,0.03); }
-        .cn-select { appearance: auto; -webkit-appearance: auto; height: 46px; }
+        /* font-size: 16px zapobiega automatycznemu przybliżaniu (auto-zoom) w iOS Safari */
+        .cn-input, .cn-select {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-size: 16px !important;
+            line-height: 1.3;
+            background-color: #fff !important;
+            color: #0f172a !important;
+            transition: all 0.2s;
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.03);
+        }
+        .cn-select { appearance: auto; -webkit-appearance: auto; min-height: 44px; }
         .cn-input:focus, .cn-select:focus { outline: none; border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15); }
 
-        #cn-del-preview { background: #f1f5f9; border: 1px dashed #cbd5e1; padding: 12px; border-radius: 8px; font-family: monospace; font-size: 13px; color: #475569; min-height: 20px; word-break: break-word; }
-        #cn-comment-counter { font-size: 12px; font-weight: 700; text-align: center; padding: 8px 10px; border-radius: 8px; margin-top: 4px; margin-bottom: 4px; background: #f8fafc; border: 1px solid #e2e8f0; color: #475569; }
+        #cn-del-preview { background: #f1f5f9; border: 1px dashed #cbd5e1; padding: 10px; border-radius: 8px; font-family: monospace; font-size: 12px; color: #475569; min-height: 18px; word-break: break-word; }
+        #cn-comment-counter { font-size: 12px; font-weight: 700; text-align: center; padding: 7px 10px; border-radius: 8px; margin-top: 2px; margin-bottom: 4px; background: #f8fafc; border: 1px solid #e2e8f0; color: #475569; }
         #cn-comment-counter.warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
         #cn-comment-counter.over { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
 
-        #cn-l { max-height: 160px; overflow-y: auto; font-size: 13px; color: #334155; margin-top: 15px; padding-right: 5px; }
-        .cn-item { margin-bottom: 8px; padding: 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; border-left: 4px solid #004494; box-shadow: 0 1px 3px rgba(0,0,0,0.02); }
-        .cn-ft { font-size: 11px; color: #94a3b8; text-align: center; margin-top: 20px; border-top: 1px solid #f1f5f9; padding-top: 12px; line-height: 1.5; }
+        #cn-l { max-height: 180px; overflow-y: auto; -webkit-overflow-scrolling: touch; font-size: 13px; color: #334155; margin-top: 8px; padding-right: 4px; }
+        .cn-item { margin-bottom: 7px; padding: 9px 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; border-left: 4px solid #004494; box-shadow: 0 1px 2px rgba(0,0,0,0.02); }
+        .cn-ft { font-size: 11px; color: #94a3b8; text-align: center; margin-top: 14px; border-top: 1px solid #f1f5f9; padding-top: 10px; line-height: 1.45; }
+
+        /* Modal Przesunięcia Zmiany — z-index WYŻSZY niż #cn-box (1000000) */
+        #cn-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.72);
+            z-index: 1000001;
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+        }
+        #cn-modal {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: #ffffff;
+            padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)) 16px;
+            border: none;
+            z-index: 1000002;
+            box-shadow: 0 12px 44px rgba(0, 0, 0, 0.35);
+            border-radius: 16px;
+            width: min(calc(100vw - 24px), 380px);
+            max-height: 88vh;
+            max-height: 88dvh;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            box-sizing: border-box;
+            color: #0f172a;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        .cn-shift-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: -8px;
+            margin-bottom: 14px;
+        }
+        .cn-shift-chip {
+            flex: 1 1 auto;
+            min-width: 44px;
+            min-height: 36px;
+            padding: 6px 8px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            background: #f8fafc;
+            color: #0f172a;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        .cn-shift-chip:active { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
+
+        /* Widok mobilny (smartfony 320px – 600px, m.in. 360x800, 384x832, 393x852, 402x874, 432x960) */
+        @media (max-width: 600px) {
+            #userscripts-cn-float-btn {
+                bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+                right: calc(12px + env(safe-area-inset-right, 0px)) !important;
+                padding: 10px 14px !important;
+                font-size: 13px !important;
+            }
+            #cn-box {
+                top: auto;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                transform: none;
+                width: 100%;
+                max-width: 100%;
+                max-height: 88vh;
+                max-height: 88dvh;
+                border-radius: 18px 18px 0 0;
+                padding: 0 14px calc(16px + env(safe-area-inset-bottom, 0px)) 14px;
+            }
+            .cn-sheet-handle { display: block; }
+            .cn-head {
+                margin: 0 -14px 10px -14px;
+                padding: 6px 12px 10px 14px;
+            }
+            #cn-modal {
+                width: calc(100vw - 20px);
+                max-width: 400px;
+                padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px)) 14px;
+            }
+        }
+
+        /* Bardzo wąskie ekrany (320px – 365px, np. 320x693, 339x735, 360x780) */
+        @media (max-width: 365px) {
+            #userscripts-cn-float-btn {
+                padding: 8px 12px !important;
+                font-size: 12px !important;
+                min-height: 40px !important;
+                gap: 5px !important;
+            }
+            .cn-float-icon { font-size: 16px !important; }
+            .cn-t { font-size: 16px; }
+            .cn-action-row .cn-b { font-size: 11.5px; padding: 10px 6px; }
+            #cn-res-n { font-size: 15px; }
+            #cn-res-work, #cn-res-break { font-size: 12px; padding: 8px 4px; }
+            .cn-delay-grid { grid-template-columns: 1fr; }
+        }
     `;
     document.head.appendChild(style);
 
     // --- 3. INTERFEJS GŁÓWNY ---
+    const backdrop = document.createElement('div');
+    backdrop.id = 'cn-backdrop';
+    document.body.appendChild(backdrop);
+
     const box = document.createElement('div');
     box.id = 'cn-box';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', 'Panel Czas Niebezpieczny');
     box.innerHTML = `
-        <div class="cn-head"><span class="cn-t">Czas Niebezpieczny</span><span class="cn-x" role="button" aria-label="Zamknij">×</span></div>
+        <div class="cn-head">
+            <div style="width:100%;">
+                <div class="cn-sheet-handle" aria-hidden="true"></div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="cn-t">🚂 Czas Niebezpieczny</span>
+                    <span class="cn-x" role="button" tabindex="0" aria-label="Zamknij">×</span>
+                </div>
+            </div>
+        </div>
 
-        <button class="cn-b" id="cn-c">Przelicz Wykaz</button>
-        <button class="cn-b" id="cn-btn-smart-shift">Inteligentne Przesunięcie</button>
+        <div class="cn-action-row">
+            <button class="cn-b" id="cn-c">Przelicz Wykaz</button>
+            <button class="cn-b" id="cn-btn-smart-shift">Przesuń Zmianę</button>
+        </div>
 
-        <div id="cn-res-n" class="cn-stat-box" aria-live="polite">Czas Niebezpieczny: -</div>
+        <div id="cn-res-n" class="cn-stat-box" aria-live="polite">Czas Niebezp.: -</div>
         <div class="cn-stat-row" aria-live="polite">
             <div id="cn-res-work" class="cn-stat-box" title="Czas od rozpoczęcia pierwszej do zakończenia ostatniej czynności">Czas pracy: -</div>
             <div id="cn-res-break" class="cn-stat-box" title="Łączny czas wszystkich przerw">Przerwa: -</div>
         </div>
 
         <button id="cn-btn-delay" class="cn-btn-outline" aria-expanded="false">
-            <span style="font-size:20px;">🚆</span> Zgłoś opóźnienie pociągu
+            <span style="font-size:18px;">🚆</span> Zgłoś opóźnienie pociągu
         </button>
 
         <div id="cn-delay-container" aria-live="polite">
-            <div>
-                <label class="cn-label" for="cn-del-nr">Numer pociągu <span style="color:#e11d48;">*</span></label>
-                <input type="number" id="cn-del-nr" placeholder="np. 18114" class="cn-input">
+            <div class="cn-delay-grid">
+                <div>
+                    <label class="cn-label" for="cn-del-nr">Nr pociągu <span style="color:#e11d48;">*</span></label>
+                    <input type="text" inputmode="numeric" pattern="[0-9]*" id="cn-del-nr" placeholder="np. 18114" class="cn-input">
+                </div>
+                <div>
+                    <label class="cn-label" for="cn-del-tm">Opóźnienie [min]</label>
+                    <input type="text" inputmode="numeric" pattern="[0-9]*" id="cn-del-tm" placeholder="np. 20" class="cn-input">
+                </div>
             </div>
 
             <div>
@@ -214,11 +461,6 @@
                 <input type="text" id="cn-del-rs-custom" placeholder="np. Uderzenie w drzewo" class="cn-input">
             </div>
 
-            <div>
-                <label class="cn-label" for="cn-del-tm">Czas opóźnienia [min] (opcjonalnie)</label>
-                <input type="number" id="cn-del-tm" placeholder="np. 20" class="cn-input">
-            </div>
-
             <div id="cn-del-preview">Podgląd: (wypełnij formularz)</div>
 
             <button id="cn-btn-add-to-list" class="cn-b">➕ Dodaj pociąg do listy</button>
@@ -230,11 +472,11 @@
 
         <div id="cn-l">Gotowy do pracy...</div>
 
-        <button id="cn-btn-diag" class="cn-btn-outline" style="border-color: #64748b; color: #475569; margin-top: 15px; margin-bottom: 6px; font-size: 13px; padding: 10px;">
+        <button id="cn-btn-diag" class="cn-btn-outline" style="border-color: #64748b; color: #475569; margin-top: 12px; margin-bottom: 6px; font-size: 13px; padding: 9px 10px;">
             🔍 Diagnoza DOM (Rozwiązywanie problemów)
         </button>
-        <div id="cn-diag-container" style="display: none; background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px; font-family: ui-monospace, Menlo, Monaco, monospace; font-size: 11px; max-height: 220px; overflow-y: auto; margin-bottom: 8px; word-break: break-all; white-space: pre-wrap;"></div>
-        <button id="cn-btn-copy-diag" class="cn-b" style="display: none; background: #334155; font-size: 12px; padding: 10px; margin-bottom: 12px;">📋 Kopiuj raport diagnozy do schowka</button>
+        <div id="cn-diag-container" style="display: none; background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 10px; font-family: ui-monospace, Menlo, Monaco, monospace; font-size: 11px; max-height: 200px; overflow-y: auto; margin-bottom: 8px; word-break: break-all; white-space: pre-wrap;"></div>
+        <button id="cn-btn-copy-diag" class="cn-b" style="display: none; background: #334155; font-size: 12px; padding: 10px; margin-bottom: 10px;">📋 Kopiuj raport diagnozy do schowka</button>
 
         <div class="cn-ft">
             Współautorzy: Piotr M 🚂, Thundo, Gemini<br>
@@ -282,15 +524,25 @@
         } catch (error) {}
     };
 
+    const closeBox = () => {
+        box.classList.remove('open');
+        backdrop.classList.remove('open');
+    };
     function toggleBoxOpen() {
-        box.classList.toggle('open');
-        if (box.classList.contains('open')) {
+        const willOpen = !box.classList.contains('open');
+        box.classList.toggle('open', willOpen);
+        backdrop.classList.toggle('open', willOpen);
+        if (willOpen) {
             updateCommentCounter();
         }
         if (!checkedForUpdate) { checkForUpdates(); checkedForUpdate = true; }
     }
     const closeBtn = box.querySelector('.cn-x');
-    if (closeBtn) closeBtn.onclick = () => box.classList.remove('open');
+    if (closeBtn) {
+        closeBtn.onclick = closeBox;
+        closeBtn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeBox(); } });
+    }
+    backdrop.onclick = closeBox;
 
     // Pobranie wszystkich dostępnych dokumentów (w tym z ramek iframe)
     const getAllDocuments = () => {
@@ -1599,55 +1851,73 @@
 
         let modal = document.createElement('div');
         modal.innerHTML = `
-            <div id="cn-overlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15, 23, 42, 0.7); z-index:9999; backdrop-filter: blur(4px);"></div>
-            <div id="cn-modal" role="dialog" aria-modal="true" style="position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:white; padding:20px; border:none; z-index:10000; box-shadow: 0 10px 40px rgba(0,0,0,0.3); border-radius:16px; width:95%; max-width:350px; max-height:90vh; overflow-y:auto; color: #000; font-family: -apple-system, sans-serif;">
+            <div id="cn-overlay"></div>
+            <div id="cn-modal" role="dialog" aria-modal="true" aria-label="Przesuń Zmianę">
 
-                <h4 style="margin-top:0; margin-bottom:15px; font-size:18px; color:#004494; font-weight:800;">Przesuń Zmianę (Globalnie)</h4>
+                <h4 style="margin-top:0; margin-bottom:12px; font-size:17px; color:#004494; font-weight:800;">Przesuń Zmianę (Globalnie)</h4>
 
                 <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px; color:#475569;">1. Od której czynności zacząć?</label>
-                <select id="cn-shift-start-index" style="width:100%; margin-bottom:12px; padding:10px; font-size:14px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#0f172a;">
+                <select id="cn-shift-start-index" class="cn-select" style="margin-bottom:10px;">
                     ${optionsHtmlStart}
                 </select>
 
                 <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px; color:#475569;">2. Na której zakończyć blok?</label>
-                <select id="cn-shift-end-index" style="width:100%; margin-bottom:12px; padding:10px; font-size:14px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#0f172a;">
+                <select id="cn-shift-end-index" class="cn-select" style="margin-bottom:10px;">
                     ${optionsHtmlEnd}
                 </select>
 
-                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px; color:#475569;">3. O ile minut?</label>
-                <input type="number" id="cn-shift-minutes" placeholder="np. 15 lub -10" style="width:100%; margin-bottom:16px; padding:12px; font-size:16px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#0f172a; box-sizing:border-box; box-shadow: inset 0 1px 2px rgba(0,0,0,0.03);">
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px; color:#475569;">3. O ile minut? (ujemne = wcześniej)</label>
+                <input type="text" inputmode="text" id="cn-shift-minutes" placeholder="np. 15 lub -10" class="cn-input" style="margin-bottom:12px;">
+                <div class="cn-shift-chips" aria-label="Szybki wybór minut">
+                    <button type="button" class="cn-shift-chip" data-val="-15">-15</button>
+                    <button type="button" class="cn-shift-chip" data-val="-10">-10</button>
+                    <button type="button" class="cn-shift-chip" data-val="-5">-5</button>
+                    <button type="button" class="cn-shift-chip" data-val="5">+5</button>
+                    <button type="button" class="cn-shift-chip" data-val="10">+10</button>
+                    <button type="button" class="cn-shift-chip" data-val="15">+15</button>
+                    <button type="button" class="cn-shift-chip" data-val="30">+30</button>
+                </div>
 
-                <div style="background: #f8fafc; padding: 12px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 16px;">
-                    <label style="font-size:12px; font-weight:800; display:block; margin-bottom:8px; color:#004494;">Opcje dla PIERWSZEJ czynności w bloku:</label>
-                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; margin-bottom:6px; color:#334155;">
-                        <input type="checkbox" id="cn-shift-first-start" style="width:18px;height:18px;"> Przesuń start
+                <div style="background: #f8fafc; padding: 11px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 14px;">
+                    <label style="font-size:12px; font-weight:800; display:block; margin-bottom:6px; color:#004494;">Opcje dla PIERWSZEJ czynności w bloku:</label>
+                    <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:14px; min-height:36px; color:#334155;">
+                        <input type="checkbox" id="cn-shift-first-start" style="width:20px;height:20px;"> Przesuń start
                     </label>
-                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; color:#334155;">
-                        <input type="checkbox" id="cn-shift-first-end" checked style="width:18px;height:18px;"> Przesuń koniec
+                    <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:14px; min-height:36px; color:#334155;">
+                        <input type="checkbox" id="cn-shift-first-end" checked style="width:20px;height:20px;"> Przesuń koniec
                     </label>
 
-                    <div id="cn-last-action-options" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #cbd5e1;">
-                        <label style="font-size:12px; font-weight:800; display:block; margin-bottom:8px; color:#004494;">Opcje dla OSTATNIEJ czynności w bloku:</label>
-                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; margin-bottom:6px; color:#334155;">
-                            <input type="checkbox" id="cn-shift-last-start" checked style="width:18px;height:18px;"> Przesuń start
+                    <div id="cn-last-action-options" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #cbd5e1;">
+                        <label style="font-size:12px; font-weight:800; display:block; margin-bottom:6px; color:#004494;">Opcje dla OSTATNIEJ czynności w bloku:</label>
+                        <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:14px; min-height:36px; color:#334155;">
+                            <input type="checkbox" id="cn-shift-last-start" checked style="width:20px;height:20px;"> Przesuń start
                         </label>
-                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; color:#334155;">
-                            <input type="checkbox" id="cn-shift-last-end" checked style="width:18px;height:18px;"> Przesuń koniec
+                        <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:14px; min-height:36px; color:#334155;">
+                            <input type="checkbox" id="cn-shift-last-end" checked style="width:20px;height:20px;"> Przesuń koniec
                         </label>
                     </div>
                 </div>
 
-                <div style="display:flex; gap:10px; margin-bottom: 5px;">
-                    <button id="cn-modal-ok" style="flex:1; background:linear-gradient(135deg, #f59e0b, #d97706); color:white; font-weight:bold; border:none; border-radius:10px; padding:14px; font-size:14px; cursor:pointer; box-shadow: 0 4px 10px rgba(245, 158, 11, 0.3);">Zastosuj</button>
-                    <button id="cn-modal-cancel" style="flex:1; background:#e2e8f0; color:#334155; font-weight:bold; border:none; border-radius:10px; padding:14px; font-size:14px; cursor:pointer;">Anuluj</button>
+                <div style="display:flex; gap:10px; margin-bottom: 4px;">
+                    <button id="cn-modal-ok" style="flex:1; min-height:46px; background:linear-gradient(135deg, #f59e0b, #d97706); color:white; font-weight:bold; border:none; border-radius:10px; padding:12px; font-size:15px; cursor:pointer; touch-action:manipulation; box-shadow: 0 4px 10px rgba(245, 158, 11, 0.3);">Zastosuj</button>
+                    <button id="cn-modal-cancel" style="flex:1; min-height:46px; background:#e2e8f0; color:#334155; font-weight:bold; border:none; border-radius:10px; padding:12px; font-size:15px; cursor:pointer; touch-action:manipulation;">Anuluj</button>
                 </div>
 
-                <div class="cn-ft" style="margin-top: 15px; font-size: 10px; border-top: 1px solid #f1f5f9; padding-top: 10px; color:#94a3b8;">
+                <div class="cn-ft" style="margin-top: 12px; font-size: 10px; border-top: 1px solid #f1f5f9; padding-top: 8px; color:#94a3b8;">
                     Współautorzy: Piotr M 🚂, Thundo, Gemini | v${CURRENT_VERSION}
                 </div>
             </div>
         `;
         document.body.appendChild(modal);
+
+        modal.querySelectorAll('.cn-shift-chip').forEach(chip => {
+            chip.onclick = () => {
+                const inp = document.getElementById('cn-shift-minutes');
+                if (inp) inp.value = chip.getAttribute('data-val');
+            };
+        });
+        const overlayEl = modal.querySelector('#cn-overlay');
+        if (overlayEl) overlayEl.onclick = () => modal.remove();
 
         const checkRange = () => {
             const s = parseInt(document.getElementById('cn-shift-start-index').value);
