@@ -24,7 +24,7 @@ Proces instalacji jest szybki i nie wymaga wiedzy technicznej. Przygotowaliśmy 
 ---
 
 ## 🛠️ Informacje techniczne
-* **Wersja skryptu Czas Niebezpieczny:** v3.18.0
+* **Wersja skryptu Czas Niebezpieczny:** v3.18.1
 * **Wersja skryptu Ciemny Motyw:** v1.7.1
 * **Prywatność:** Projekt działa całkowicie lokalnie w Twojej przeglądarce. Nie wykorzystuje Google Tag Manager (GTM) ani żadnych innych systemów śledzących czy analitycznych.
 
@@ -37,4 +37,4 @@ Proces instalacji jest szybki i nie wymaga wiedzy technicznej. Przygotowaliśmy 
 
 ---
 Współautorzy: Piotr M 🚂, Thundo & Gemini
-Wersja aplikacji: v3.18.0
+Wersja aplikacji: v3.18.1

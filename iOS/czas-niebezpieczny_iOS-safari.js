@@ -1,13 +1,18 @@
 // ==UserScript==
-// @name         Czas Niebezpieczny (Mobile v3.18.0)
+// @name         Czas Niebezpieczny (Mobile v3.18.1)
 // @namespace    http://tampermonkey.net/
-// @version      3.18.0
-// @description  Czytelna nakładka IVU.pad zoptymalizowana pod ekrany mobilne + automatyczny mostek do HARMO (harmo-ic): wykrywanie nadgodzin, dodatkowych czynności, minut niebezpiecznych i opóźnień.
+// @version      3.18.1
+// @description  Czytelna nakładka IVU.pad (mobile-first) + inteligentny mostek do HARMO (harmo-ic): cicha synchronizacja listy miesięcy z HARMO (bez ikony na harmo-ic), wykrywanie nadgodzin, dodatkowych czynności i szablonu służby.
 // @author       Piotr M 🚂, Thundo, Gemini
 // @icon         data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚂</text></svg>
 // @match        *://irena1.intercity.pl/*
 // @match        *://portal.intercity.pl/*
-// @grant        none
+// @match        *://harmo-ic.web.app/*
+// @match        *://harmo-ic.firebaseapp.com/*
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM.getValue
+// @grant        GM.setValue
 // @updateURL    https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/czas-niebezpieczny_iOS-safari.js
 // @downloadURL  https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/czas-niebezpieczny_iOS-safari.js
 // ==/UserScript==
@@ -17,14 +22,187 @@
 
     if (window.top !== window.self) return;
 
-    const CURRENT_VERSION = '3.18.0';
+    const CURRENT_VERSION = '3.18.1';
     const DEFAULT_COMMENT_MAX_LENGTH = 255;
     const HARMO_BASE_URL = 'https://harmo-ic.web.app/';
     const HARMO_EDITOR_URL = 'https://harmo-ic.web.app/edytor.html';
     const HARMO_BASELINE_STORAGE_PREFIX = 'cn_ivu_baseline_v1:';
     const HARMO_SYNCED_MONTHS_KEY = 'cn_harmo_synced_months_v1';
+    const HARMO_DISMISSED_TOASTS_KEY = 'cn_harmo_dismissed_toasts_v1';
+    const HARMO_CLOUD_MONTHS_GM_KEY = 'cn_harmo_cloud_months_v1';
     const HARMO_PLAN_TIMES_KEY = 'cn_harmo_plan_times_v1';
     const SCRIPT_URL = 'https://raw.githubusercontent.com/piotrrgw/wtyczka-IVU_safari/main/iOS/czas-niebezpieczny_iOS-safari.js';
+
+    // --- WSPÓLNA PAMIĘĆ MIĘDZYDOMENOWA (Safari Userscripts + Tampermonkey) ---
+    const gmGet = async (key, fallback = null) => {
+        try {
+            if (typeof GM !== 'undefined' && typeof GM.getValue === 'function') {
+                const v = await GM.getValue(key, fallback);
+                return v === undefined ? fallback : v;
+            }
+            if (typeof GM_getValue === 'function') {
+                const v = GM_getValue(key, fallback);
+                return v === undefined ? fallback : v;
+            }
+        } catch(e) {}
+        try {
+            const raw = localStorage.getItem(key);
+            return raw !== null ? raw : fallback;
+        } catch(e) {
+            return fallback;
+        }
+    };
+
+    const gmSet = async (key, value) => {
+        const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+        try {
+            if (typeof GM !== 'undefined' && typeof GM.setValue === 'function') {
+                await GM.setValue(key, serialized);
+                return true;
+            }
+            if (typeof GM_setValue === 'function') {
+                GM_setValue(key, serialized);
+                return true;
+            }
+        } catch(e) {}
+        try {
+            localStorage.setItem(key, serialized);
+        } catch(e) {}
+        return false;
+    };
+
+    const computeHarmoEventFingerprint = (events) => {
+        if (!Array.isArray(events) || events.length === 0) return '';
+        const items = [];
+        for (const ev of events) {
+            if (!ev || typeof ev !== 'object') continue;
+            // Format IVU ({ d, s, st, et, n })
+            if (typeof ev.d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ev.d)) {
+                items.push(`${ev.d}|${String(ev.s || '').trim()}|${ev.st || ''}|${ev.et || ''}|${ev.n ? 1 : 0}`);
+                continue;
+            }
+            // Format HARMO ({ s, dS, dE })
+            if (typeof ev.dS === 'string' && ev.dS.length >= 8) {
+                const d = `${ev.dS.substring(0, 4)}-${ev.dS.substring(4, 6)}-${ev.dS.substring(6, 8)}`;
+                const s = String(ev.s || '').trim();
+                let st = '';
+                let et = '';
+                let n = 0;
+                if (ev.dS.includes('T') && ev.dS.length >= 13 && typeof ev.dE === 'string' && ev.dE.includes('T') && ev.dE.length >= 13) {
+                    st = `${ev.dS.substring(9, 11)}:${ev.dS.substring(11, 13)}`;
+                    et = `${ev.dE.substring(9, 11)}:${ev.dE.substring(11, 13)}`;
+                    if (ev.dE.substring(0, 8) > ev.dS.substring(0, 8)) n = 1;
+                }
+                items.push(`${d}|${s}|${st}|${et}|${n}`);
+            }
+        }
+        return items.sort().join(';');
+    };
+
+    // --- TRYB CICHY NA HARMO-IC (ZERO UI, BEZ IKONY — TYLKO ODCZYT ZAPISANYCH MIESIĘCY) ---
+    const isHarmoHost = /(^|\.)harmo-ic\.(web\.app|firebaseapp\.com)$/i.test(window.location.hostname || '');
+    if (isHarmoHost) {
+        const readHarmoMonthsFromIdb = () => new Promise(async (resolve) => {
+            if (typeof indexedDB === 'undefined') { resolve(null); return; }
+            try {
+                // Nigdy nie twórz bazy przed HARMO — odczytuj tylko, gdy brutus_shared_v1 już istnieje
+                if (typeof indexedDB.databases === 'function') {
+                    const dbs = await indexedDB.databases();
+                    if (!dbs.some(d => d && d.name === 'brutus_shared_v1')) {
+                        resolve(null);
+                        return;
+                    }
+                }
+                const req = indexedDB.open('brutus_shared_v1');
+                req.onupgradeneeded = (e) => {
+                    try { e.target.transaction.abort(); } catch(_) {}
+                    resolve(null);
+                };
+                req.onerror = () => resolve(null);
+                req.onsuccess = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains('schedules')) {
+                        try { db.close(); } catch(_) {}
+                        resolve(null);
+                        return;
+                    }
+                    try {
+                        const tx = db.transaction('schedules', 'readonly');
+                        const store = tx.objectStore('schedules');
+                        const allReq = store.getAll();
+                        allReq.onsuccess = () => {
+                            const records = Array.isArray(allReq.result) ? allReq.result : [];
+                            try { db.close(); } catch(_) {}
+                            resolve(records);
+                        };
+                        allReq.onerror = () => {
+                            try { db.close(); } catch(_) {}
+                            resolve(null);
+                        };
+                    } catch(_) {
+                        try { db.close(); } catch(__) {}
+                        resolve(null);
+                    }
+                };
+            } catch(_) {
+                resolve(null);
+            }
+        });
+
+        const syncHarmoMonthsSilently = async () => {
+            const fingerprints = {};
+            const monthKeySet = new Set();
+
+            // 1. Odczyt pełnych miesięcznych grafików z pamięci lokalnej HARMO (IndexedDB brutus_shared_v1/schedules)
+            const idbRecords = await readHarmoMonthsFromIdb();
+            if (Array.isArray(idbRecords)) {
+                for (const savedMonths of idbRecords) {
+                    if (!savedMonths || typeof savedMonths !== 'object') continue;
+                    for (const [mKey, mData] of Object.entries(savedMonths)) {
+                        if (!/^\d{6}$/.test(mKey)) continue;
+                        const evs = Array.isArray(mData?.events) ? mData.events : [];
+                        if (evs.length > 0) {
+                            monthKeySet.add(mKey);
+                            const fp = computeHarmoEventFingerprint(evs);
+                            if (fp) fingerprints[mKey] = fp;
+                        }
+                    }
+                }
+            }
+
+            // 2. Uzupełnienie z listy miesięcy w DOM (#monthSelector)
+            const monthSel = document.getElementById('monthSelector');
+            if (monthSel) {
+                Array.from(monthSel.options || []).forEach(opt => {
+                    const val = String(opt.value || '').trim();
+                    if (/^\d{6}$/.test(val)) monthKeySet.add(val);
+                });
+            }
+
+            const monthKeys = Array.from(monthKeySet).sort();
+            if (monthKeys.length === 0) return;
+
+            await gmSet(HARMO_CLOUD_MONTHS_GM_KEY, {
+                fingerprints,
+                monthKeys,
+                updatedAt: Date.now()
+            });
+        };
+
+        // Ciche, bezinwazyjne odświeżanie listy miesięcy po starcie HARMO i po synchronizacji z chmurą
+        setTimeout(syncHarmoMonthsSilently, 1200);
+        setTimeout(syncHarmoMonthsSilently, 4000);
+        setTimeout(syncHarmoMonthsSilently, 9000);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') syncHarmoMonthsSilently();
+        });
+        window.addEventListener('change', (e) => {
+            if (e.target && e.target.id === 'monthSelector') {
+                setTimeout(syncHarmoMonthsSilently, 300);
+            }
+        }, true);
+        return;
+    }
 
     // === POMOCNICY CZASU ===
     const timeToMin = (t) => {
@@ -223,6 +401,20 @@
             text-transform: none;
         }
         #cn-btn-harmo-template:active { background: #dbeafe; }
+        #cn-btn-harmo-mark-synced {
+            display: none;
+            background: #f8fafc;
+            color: #475569;
+            border: 1px solid #cbd5e1;
+            margin-top: 7px;
+            margin-bottom: 0;
+            font-size: 12px;
+            padding: 8px 10px;
+            min-height: 38px;
+            box-shadow: none;
+            text-transform: none;
+        }
+        #cn-btn-harmo-mark-synced:active { background: #e2e8f0; }
 
         /* Nieblokujący toast po wysłaniu wykazu w IVU */
         #cn-harmo-toast {
@@ -619,6 +811,7 @@
             <div id="cn-harmo-pills" class="cn-harmo-pills"></div>
             <ul id="cn-harmo-changes" class="cn-harmo-changes" style="display:none;"></ul>
             <button id="cn-btn-harmo-send" class="cn-b" type="button">🚀 Wyślij zmiany do HARMO</button>
+            <button id="cn-btn-harmo-mark-synced" class="cn-b" type="button">✓ Już mam ten miesiąc w HARMO</button>
             <button id="cn-btn-harmo-template" class="cn-b" type="button">🛠️ Szablon służby → Edytor HARMO</button>
         </div>
 
@@ -2524,6 +2717,49 @@
     const promptedCalendarMonths = new Set();
     let selectedHarmoMonthKey = '';
     let activeHarmoMode = 'duty'; // 'duty' | 'calendar'
+    let harmoCloudMonthsState = { fingerprints: {}, monthKeys: [], updatedAt: 0 };
+
+    const loadHarmoCloudMonthsState = async () => {
+        try {
+            const raw = await gmGet(HARMO_CLOUD_MONTHS_GM_KEY, null);
+            if (!raw) return;
+            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (parsed && typeof parsed === 'object') {
+                harmoCloudMonthsState = {
+                    fingerprints: parsed.fingerprints && typeof parsed.fingerprints === 'object' ? parsed.fingerprints : {},
+                    monthKeys: Array.isArray(parsed.monthKeys) ? parsed.monthKeys : [],
+                    updatedAt: Number(parsed.updatedAt) || 0
+                };
+            }
+        } catch(e) {}
+    };
+
+    const getDismissedToastsMap = () => {
+        try {
+            const raw = localStorage.getItem(HARMO_DISMISSED_TOASTS_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') return parsed;
+            }
+        } catch(e) {}
+        return {};
+    };
+
+    const dismissToastPermanently = (promptKey) => {
+        if (!promptKey) return;
+        promptedCalendarMonths.add(promptKey);
+        try {
+            const map = getDismissedToastsMap();
+            map[promptKey] = Date.now();
+            const keys = Object.keys(map);
+            if (keys.length > 60) {
+                keys.sort((a, b) => (map[a] || 0) - (map[b] || 0))
+                    .slice(0, keys.length - 60)
+                    .forEach(k => delete map[k]);
+            }
+            localStorage.setItem(HARMO_DISMISSED_TOASTS_KEY, JSON.stringify(map));
+        } catch(e) {}
+    };
 
     const getSyncedMonthsMap = () => {
         try {
@@ -2544,12 +2780,7 @@
         } catch(e) {}
     };
 
-    const computeMonthFingerprint = (events) => {
-        return events
-            .map(ev => `${ev.d}|${ev.s}|${ev.st || ''}|${ev.et || ''}|${ev.n ? 1 : 0}`)
-            .sort()
-            .join(';');
-    };
+    const computeMonthFingerprint = (events) => computeHarmoEventFingerprint(events);
 
     const isCalendarViewPath = () => {
         const p = (window.location.pathname || '').toLowerCase();
@@ -2740,19 +2971,38 @@
                 if (targetMatch) monthKey = `${targetMatch[1]}${targetMatch[2]}`;
 
                 const dayNodes = monthNode.querySelectorAll('[data-cy]');
-                const events = [];
+                const seenDayDates = new Set();
+                const dayBuckets = [];
+                let multiTileDaysRaw = 0;
 
                 dayNodes.forEach(dayNode => {
                     const cyVal = dayNode.getAttribute('data-cy') || '';
                     if (!/^\d{4}-\d{2}-\d{2}$/.test(cyVal)) return;
+                    if (seenDayDates.has(cyVal)) return;
+                    seenDayDates.add(cyVal);
                     if (!monthKey) monthKey = cyVal.replace(/-/g, '').substring(0, 6);
 
-                    const eventTiles = dayNode.querySelectorAll('[data-cy="calendar-month-day-event"]');
-                    eventTiles.forEach(tile => {
+                    const rawTiles = Array.from(dayNode.querySelectorAll('[data-cy="calendar-month-day-event"]'))
+                        .filter(tile => {
+                            // Pomiń zagnieżdżone duplikaty tego samego kafelka oraz elementy ukryte (np. print/mobile)
+                            if (tile.parentElement && tile.parentElement.closest('[data-cy="calendar-month-day-event"]')) return false;
+                            if (tile.closest('.hidden, [hidden]')) return false;
+                            try {
+                                const cs = window.getComputedStyle(tile);
+                                if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+                            } catch(_) {}
+                            return true;
+                        });
+
+                    if (rawTiles.length >= 2) multiTileDaysRaw++;
+
+                    const tileEntries = [];
+                    rawTiles.forEach(tile => {
                         const titleEl = tile.querySelector('[data-cy="calendar-month-day-event-title"]');
                         const title = (titleEl?.textContent || '').trim();
                         if (!title) return;
 
+                        const headerClass = (tile.querySelector('[data-cy="calendar-month-day-event-header"]')?.className || '').toLowerCase();
                         const startTimeEl = tile.querySelector('[data-cy="calendar-month-day-event-start-time"]');
                         const endTimeEl = tile.querySelector('[data-cy="calendar-month-day-event-end-time"]');
                         const compactTimeEl = tile.querySelector('[data-cy="calendar-month-day-event-compact-time"]');
@@ -2790,15 +3040,59 @@
                             item.st = st;
                             item.et = et;
                             if (nextDay) item.n = 1;
+                        }
+                        tileEntries.push({
+                            item,
+                            hasTimes: Boolean(st && et),
+                            isSingleDuty: headerClass.includes('bg-singleduty'),
+                            isPlanOverlay: headerClass.includes('longterm') || headerClass.includes('plan')
+                        });
+                    });
 
+                    if (tileEntries.length > 0) {
+                        dayBuckets.push({ dateISO: cyVal, rawCount: rawTiles.length, entries: tileEntries });
+                    }
+                });
+
+                // Wykryj tryb 2-warstwowy IVU (np. porównanie Plan + Aktualny Plan służby, gdzie większość dni ma po 2 kafelki)
+                const isComparisonMode = dayBuckets.length >= 4 && (multiTileDaysRaw / dayBuckets.length) >= 0.4;
+                const events = [];
+
+                dayBuckets.forEach(bucket => {
+                    // 1. Deduplikacja tego samego kodu w tym samym dniu (preferuj wpis z godzinami)
+                    const byCode = new Map();
+                    bucket.entries.forEach(entry => {
+                        const codeKey = entry.item.s.toUpperCase().trim();
+                        const prev = byCode.get(codeKey);
+                        if (!prev || (!prev.hasTimes && entry.hasTimes) || (prev.isPlanOverlay && !entry.isPlanOverlay)) {
+                            byCode.set(codeKey, entry);
+                        }
+                    });
+
+                    let finalEntries = Array.from(byCode.values());
+
+                    // 2. W trybie porównania 2-warstwowego (np. DWS z planu + KLK506 aktualna służba) zostaw warstwę aktualną
+                    if (isComparisonMode && finalEntries.length > 1) {
+                        const actualOnly = finalEntries.filter(e => !e.isPlanOverlay);
+                        if (actualOnly.length === 1) {
+                            finalEntries = actualOnly;
+                        } else {
+                            const timedOnly = finalEntries.filter(e => e.hasTimes || e.isSingleDuty);
+                            finalEntries = timedOnly.length > 0 ? [timedOnly[timedOnly.length - 1]] : [finalEntries[finalEntries.length - 1]];
+                        }
+                    }
+
+                    finalEntries.forEach(entry => {
+                        const item = entry.item;
+                        if (item.st && item.et) {
                             // Automatyczne wykrywanie nadgodzin wynikających z przesunięcia godziny zakończenia na Planie służby
-                            const normCode = title.toUpperCase().trim();
-                            const savedPlan = planTimesMap[cyVal];
+                            const normCode = item.s.toUpperCase().trim();
+                            const savedPlan = planTimesMap[bucket.dateISO];
                             if (!savedPlan || savedPlan.s !== normCode) {
-                                planTimesMap[cyVal] = { s: normCode, st, et };
+                                planTimesMap[bucket.dateISO] = { s: normCode, st: item.st, et: item.et };
                                 planTimesDirty = true;
                             } else {
-                                const detectedOt = calcPlanShiftOvertime(savedPlan.st, savedPlan.et, st, et);
+                                const detectedOt = calcPlanShiftOvertime(savedPlan.st, savedPlan.et, item.st, item.et);
                                 if (detectedOt > 0) {
                                     item.ot = detectedOt;
                                     item.pSt = savedPlan.st;
@@ -2849,11 +3143,30 @@
 
         const list = Object.values(scannedCalendarMonths)
             .map(m => {
-                const prevFp = syncedMap[m.monthKey];
-                const status = !prevFp ? 'new' : (prevFp !== m.fingerprint ? 'changed' : 'synced');
+                const localFp = syncedMap[m.monthKey];
+                const cloudFp = harmoCloudMonthsState.fingerprints[m.monthKey];
+                const inCloudList = harmoCloudMonthsState.monthKeys.includes(m.monthKey);
+
+                let status = 'new';
+                let syncedViaHarmo = false;
+
+                if (cloudFp && cloudFp === m.fingerprint) {
+                    status = 'synced';
+                    syncedViaHarmo = true;
+                } else if (localFp && localFp === m.fingerprint) {
+                    status = 'synced';
+                } else if (inCloudList && !cloudFp && !localFp) {
+                    // Miesiąc wykryty z listy miesięcy HARMO (#monthSelector) bez pełnego fingerprintu IDB
+                    status = 'synced';
+                    syncedViaHarmo = true;
+                } else if (cloudFp || localFp || inCloudList) {
+                    status = 'changed';
+                }
+
                 return {
                     ...m,
                     status,
+                    syncedViaHarmo,
                     isCurrentOrFuture: m.monthKey >= currentMonthKey
                 };
             })
@@ -2921,8 +3234,12 @@
 
         const goBtn = document.getElementById('cn-harmo-toast-go');
         const closeToastBtn = document.getElementById('cn-harmo-toast-close');
+        const promptKey = `${monthObj.monthKey}:${monthObj.fingerprint}`;
         if (goBtn) goBtn.onclick = () => { harmoToast.classList.remove('open'); openScheduleInHarmo(monthObj.monthKey); };
-        if (closeToastBtn) closeToastBtn.onclick = () => harmoToast.classList.remove('open');
+        if (closeToastBtn) closeToastBtn.onclick = () => {
+            harmoToast.classList.remove('open');
+            dismissToastPermanently(promptKey);
+        };
 
         if (harmoToastTimer) clearTimeout(harmoToastTimer);
         harmoToastTimer = setTimeout(() => harmoToast.classList.remove('open'), 15000);
@@ -2965,16 +3282,19 @@
         // Tryb kalendarza (Plan służby / Plan / Karty pracy) vs tryb szczegółów pojedynczej służby
         activeHarmoMode = (!snap.ready && cal.list.length > 0) ? 'calendar' : 'duty';
 
-        // 1. Odznaka (badge) na pływającym przycisku FAB
+        // 1. Odznaka (badge) na pływającym przycisku FAB (Wariant A: bez nachalnego oznaczania "NOWY" miesiąc, tylko realne nadgodziny lub wykryte zmiany)
         const badgeEl = document.getElementById('cn-float-badge');
         if (badgeEl) {
             badgeEl.classList.remove('visible', 'has-ot');
-            if (activeHarmoMode === 'calendar' && cal.suggested && cal.suggested.status !== 'synced') {
+            if (activeHarmoMode === 'calendar' && cal.suggested) {
                 const shortM = `${cal.suggested.monthKey.substring(4, 6)}/${cal.suggested.monthKey.substring(2, 4)}`;
-                badgeEl.textContent = cal.suggested.totalDetectedOtMins > 0
-                    ? `⏱ +${cal.suggested.totalDetectedOtMins}m`
-                    : (cal.suggested.status === 'new' ? `📅 ${shortM}` : `🔄 ${shortM}`);
-                badgeEl.classList.add('visible', 'has-ot');
+                if (cal.suggested.totalDetectedOtMins > 0) {
+                    badgeEl.textContent = `⏱ +${cal.suggested.totalDetectedOtMins}m`;
+                    badgeEl.classList.add('visible', 'has-ot');
+                } else if (cal.suggested.status === 'changed' && cal.suggested.isCurrentOrFuture) {
+                    badgeEl.textContent = `🔄 ${shortM}`;
+                    badgeEl.classList.add('visible', 'has-ot');
+                }
             } else if (snap.ready && snap.overtimeMins > 0) {
                 badgeEl.textContent = `+${snap.overtimeMins}m`;
                 badgeEl.classList.add('visible', 'has-ot');
@@ -2987,17 +3307,16 @@
             }
         }
 
-        // Automatyczny, jednorazowy na sesję toast na Planie służby, gdy wykryto nowy / zmieniony bieżący lub przyszły miesiąc
+        // Wariant A: na Planie służby auto-toast wyskakuje WYŁĄCZNIE przy realnie wykrytych nadgodzinach (nie spamuje dla nowego miesiąca)
         if (
             activeHarmoMode === 'calendar' &&
             cal.suggested &&
-            cal.suggested.isCurrentOrFuture &&
-            cal.suggested.status !== 'synced' &&
-            cal.suggested.sourcePriority >= 2 &&
-            cal.suggested.events.length >= 5
+            cal.suggested.totalDetectedOtMins > 0 &&
+            cal.suggested.sourcePriority >= 2
         ) {
             const promptKey = `${cal.suggested.monthKey}:${cal.suggested.fingerprint}`;
-            if (!promptedCalendarMonths.has(promptKey)) {
+            const dismissedMap = getDismissedToastsMap();
+            if (!promptedCalendarMonths.has(promptKey) && !dismissedMap[promptKey]) {
                 promptedCalendarMonths.add(promptKey);
                 showHarmoNewMonthToast(cal.suggested);
             }
@@ -3023,7 +3342,9 @@
             if (monthRowEl && monthSelectEl) {
                 monthRowEl.style.display = 'block';
                 const optsHtml = cal.list.map(m => {
-                    const tag = m.status === 'new' ? ' — NOWY' : (m.status === 'changed' ? ' — ZMIANA' : ' — zsynchronizowano');
+                    const tag = m.status === 'new'
+                        ? ' — NOWY'
+                        : (m.status === 'changed' ? ' — ZMIANA' : (m.syncedViaHarmo ? ' — ☁️ w HARMO' : ' — ✓ zsynchronizowano'));
                     return `<option value="${escapeHarmoHtml(m.monthKey)}"${m.monthKey === activeMonth.monthKey ? ' selected' : ''}>${escapeHarmoHtml(m.label)} (${m.events.length} wpisów)${tag}</option>`;
                 }).join('');
                 if (monthSelectEl.innerHTML !== optsHtml) {
@@ -3037,13 +3358,16 @@
             metaEl.textContent = `Kalendarz IVU • Wykryto ${cal.list.length} mies. (przewiń kalendarz, aby zeskanować kolejne)`;
             if (statusEl) {
                 if (activeMonth.status === 'new') {
-                    statusEl.textContent = '● Nowy miesiąc!';
+                    statusEl.textContent = 'Do wysłania';
                     statusEl.style.color = '#15803d';
                 } else if (activeMonth.status === 'changed') {
                     statusEl.textContent = '● Zmiany w planie!';
                     statusEl.style.color = '#d97706';
+                } else if (activeMonth.syncedViaHarmo) {
+                    statusEl.textContent = '☁️ Już w HARMO';
+                    statusEl.style.color = '#1d4ed8';
                 } else {
-                    statusEl.textContent = 'Zsynchronizowano';
+                    statusEl.textContent = '✓ Zsynchronizowano';
                     statusEl.style.color = '#1d4ed8';
                 }
             }
@@ -3056,9 +3380,11 @@
                 pills.push(`<span class="cn-harmo-pill ot">⏱ Nadgodziny z opóźnień: +${activeMonth.totalDetectedOtMins}m (${activeMonth.overtimeEvents.length})</span>`);
             }
             if (activeMonth.status === 'new') {
-                pills.push('<span class="cn-harmo-pill ot">✨ Nowy miesiąc do pobrania</span>');
+                pills.push('<span class="cn-harmo-pill">📅 Nie wykryto jeszcze w HARMO</span>');
             } else if (activeMonth.status === 'changed') {
-                pills.push('<span class="cn-harmo-pill danger">🔄 Wykryto zmiany od ostatniej wysyłki</span>');
+                pills.push('<span class="cn-harmo-pill danger">🔄 Różnice względem HARMO</span>');
+            } else if (activeMonth.syncedViaHarmo) {
+                pills.push('<span class="cn-harmo-pill ot">☁️ Zgodny z HARMO</span>');
             }
             pillsEl.innerHTML = pills.join('');
             if (activeMonth.overtimeEvents && activeMonth.overtimeEvents.length > 0) {
@@ -3071,11 +3397,17 @@
                 changesEl.style.display = 'none';
                 changesEl.innerHTML = '';
             }
+            const markSyncedBtnCal = document.getElementById('cn-btn-harmo-mark-synced');
+            if (markSyncedBtnCal) {
+                markSyncedBtnCal.style.display = activeMonth.status !== 'synced' ? 'block' : 'none';
+            }
             const tplBtnCal = document.getElementById('cn-btn-harmo-template');
             if (tplBtnCal) tplBtnCal.style.display = 'none';
             return;
         }
 
+        const markSyncedBtnDuty = document.getElementById('cn-btn-harmo-mark-synced');
+        if (markSyncedBtnDuty) markSyncedBtnDuty.style.display = 'none';
         if (monthRowEl) monthRowEl.style.display = 'none';
         sendBtn.textContent = '🚀 Wyślij zmiany do HARMO';
 
@@ -3195,6 +3527,20 @@
         btnHarmoTemplate.onclick = openDutyTemplateInHarmoEditor;
     }
 
+    const btnHarmoMarkSynced = document.getElementById('cn-btn-harmo-mark-synced');
+    if (btnHarmoMarkSynced) {
+        btnHarmoMarkSynced.onclick = () => {
+            const cal = scanCalendarMonthsFromDOM();
+            const key = selectedHarmoMonthKey || cal.suggested?.monthKey;
+            const monthObj = cal.list.find(m => m.monthKey === key) || cal.suggested;
+            if (!monthObj) return;
+            markMonthSyncedInStorage(monthObj.monthKey, monthObj.fingerprint);
+            dismissToastPermanently(`${monthObj.monthKey}:${monthObj.fingerprint}`);
+            harmoToast.classList.remove('open');
+            refreshHarmoBridgeUI();
+        };
+    }
+
     const harmoMonthSelect = document.getElementById('cn-harmo-month-select');
     if (harmoMonthSelect) {
         harmoMonthSelect.addEventListener('change', (e) => {
@@ -3268,6 +3614,13 @@
         harmoDomObserver.observe(document.body, { childList: true, subtree: true });
     }
 
-    // Pierwsze przeskanowanie po załadowaniu SPA IVU
-    setTimeout(refreshHarmoBridgeUI, 1200);
+    // Wczytanie stanu miesięcy z HARMO (zsynchronizowanego po cichu na harmo-ic.web.app) oraz odświeżenie po powrocie na kartę
+    loadHarmoCloudMonthsState().then(() => {
+        setTimeout(refreshHarmoBridgeUI, 1000);
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            loadHarmoCloudMonthsState().then(refreshHarmoBridgeUI);
+        }
+    });
 })();
